@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>BUY MORE! :)</title>
-<link rel="stylesheet" href="style.css?v=202612092258">
+<link rel="stylesheet" href="style.css?v=202612092305">
 </head>
 <body class="is-loading state-overview">
 
@@ -16,6 +16,9 @@
       <!-- 배경 이미지는 원본 픽셀 크기 그대로 (JS 가 src/크기 지정) -->
       <img id="room-pc" class="room" alt="" draggable="false">
       <img id="room-mobile" class="room" alt="" draggable="false">
+      <!-- TV 빛이 방에 번짐 (배경 위 / TV 화면 아래) -->
+      <div id="room-glow" class="tv-light"></div>
+      <div id="shelf-glow" class="tv-light"></div>
       <!-- TV 유리 화면 (이미지와 같이 움직임) -->
       <div id="tv-glass">
         <div id="tv-glare"></div>
@@ -25,12 +28,17 @@
           <!-- src 는 main.js 의 ADS 상수에서 지정 -->
           <video id="ad" class="ad" playsinline webkit-playsinline preload="auto"></video>
           <video id="ad2" class="ad" playsinline webkit-playsinline preload="auto"></video>
-          <!-- 정전 뒤 저절로 켜지는 "BUY MORE!" 화면 -->
-          <img id="buymore" src="assets/buymore.png" alt="" draggable="false">
+          <!-- 정전 뒤 저절로 켜지는 "BUY MORE!" 화면 (본 이미지 + 블룸 복제) -->
+          <div id="buymore">
+            <img class="content" src="assets/buymore.png" alt="" draggable="false">
+            <img class="bloom" src="assets/buymore.png" alt="" draggable="false">
+          </div>
           <!-- 지지직 노이즈 -->
           <canvas id="fx"></canvas>
           <!-- CRT 오버레이: 스캔라인 + 가장자리 어둡게 -->
           <div class="crt-overlay"></div>
+          <!-- 유리 느낌: 안쪽 그림자 + 모서리 어둡게 + 반사광 -->
+          <div class="glass"></div>
           <!-- 켜질 때 흰 가로줄 / 번쩍 -->
           <div id="tv-beam"></div>
         </div>
@@ -90,6 +98,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script src="main.js?v=202612092258"></script>
+  <script src="main.js?v=202612092305"></script>
 </body>
 </html>

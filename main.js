@@ -93,7 +93,7 @@ const TV = {
 const AFTER = {
   blackoutDelay: 0.5,                     // 꺼진 뒤 정전까지 대기
   blackoutFade: 0.08,                     // "퐉" 어두워지는 시간
-  room: { bright: 0.36, sat: 0.15 },      // 정전된 방 조명
+  room: { bright: 0.32, sat: 0.35 },      // 정전된 방 조명 (TV 빛이 물들 여지)
   silence: 1.2,                           // 완전한 정적
   burst: { duration: 0.3, bands: [5, 9], strength: 1 }, // 짧고 강한 지지직
   burstVolume: 0.3,                       // 지지직 소리 볼륨
@@ -106,6 +106,25 @@ const AFTER = {
   titleBlink: 0.12,                       // 깜빡임 한 번 (켜짐/꺼짐 각각)
   restore: 0.3,                           // 돌아가기 때 조명 원복
   corrupt: 0.6,                           // (임시) 잠식 시작 글리치 시간
+};
+
+// TV 빛 (화면 테두리 글로우 + 방에 번지는 빛)
+const GLOW = {
+  colors: {
+    ad: 'rgba(255, 190, 120, 0.35)',      // 광고 재생 중: 따뜻한 주황
+    buymore: 'rgba(255, 140, 60, 0.45)',  // BUY MORE!
+  },
+  roomSize: 3.2,          // #room-glow 지름 = TV 화면 크기 × 3.2
+  roomOpacity: 0.6,       // 켜졌을 때 방 빛
+  shelfWidth: 1.4,        // #shelf-glow 폭 = TV 본체 폭 × 1.4
+  shelfHeight: 120,       // #shelf-glow 높이 (이미지 픽셀)
+  shelfOffsetY: 24,       // TV 본체 아래 끝에서 반사광 중심까지 (이미지 픽셀)
+  shelfOpacity: 0.5,
+  flicker: 0.06,          // 깜빡임 폭 (±opacity)
+  flickerGap: [0.08, 0.2],// 깜빡임 간격 (초, 랜덤)
+  flash: 1.5,             // 켜지는 순간 번쩍 (평소 밝기 대비 배수)
+  flashIn: 0.06,
+  flashOut: 0.4,
 };
 
 // 효과음 (Web Audio)
@@ -138,6 +157,8 @@ const fxCtx = fx.getContext('2d');
 const crtOverlay = tvScreen.querySelector('.crt-overlay');
 const tvBeam = $('#tv-beam');
 const buymore = $('#buymore');
+const roomGlow = $('#room-glow');
+const shelfGlow = $('#shelf-glow');
 const headerTitle = $('#header-title');
 const root = document.documentElement;
 const dialKnob = $('#dial-knob');
@@ -191,6 +212,8 @@ const fxState = { active: false, strength: 1, bands: [] };
 // 재생 관련
 let powerTl = null;           // 현재 진행 중인 TV 타임라인
 let heartbeatTween = null;    // BUY MORE! 박동
+// TV 빛 세기 k (0 꺼짐 ~ 1 평소, 번쩍일 땐 1 초과) + 깜빡임
+const glow = { k: 0, jitter: 0, next: 0, last: -1 };
 let titleTl = null;           // 헤더 "BUY MORE!" 깜빡임
 let audioCtx = null;
 let staticSound = null;       // 재생 중인 지지직 소리 (즉시 정지용)
@@ -352,6 +375,25 @@ function setScene(key) {
     borderRadius: TV.screenRadius,
   });
 
+  // 방에 번지는 빛: TV 화면 중심 기준 원형
+  const glowD = Math.max(r.w, r.h) * GLOW.roomSize;
+  Object.assign(roomGlow.style, {
+    left: px(r.x + r.w / 2 - glowD / 2),
+    top: px(r.y + r.h / 2 - glowD / 2),
+    width: px(glowD),
+    height: px(glowD),
+  });
+
+  // TV장 윗면 반사광: TV 본체 바로 아래 가로로 긴 타원
+  const tv = scene.tv;
+  const shelfW = tv.w * GLOW.shelfWidth;
+  Object.assign(shelfGlow.style, {
+    left: px(tv.x + tv.w / 2 - shelfW / 2),
+    top: px(tv.y + tv.h + GLOW.shelfOffsetY - GLOW.shelfHeight / 2),
+    width: px(shelfW),
+    height: px(GLOW.shelfHeight),
+  });
+
   // 노이즈 캔버스: 1/4 해상도 (거친 스노우 느낌 + 가벼움)
   fx.width = Math.ceil(r.w / 4);
   fx.height = Math.ceil(r.h / 4);
@@ -479,9 +521,11 @@ function startHint(delay = TV.time.hintDelay) {
   if (state !== 'zoomed' || power !== 'off') return;
 
   hint.delay = gsap.delayedCall(delay, () => {
+    hint.delay = null;
+    if (state !== 'zoomed' || power !== 'off') return; // 그 사이 켜졌으면 띄우지 않음
     hint.visible = true;
     updateScaleStyles();
-    gsap.to([dialRing, dialLabel], { autoAlpha: 1, duration: TV.time.hintFade });
+    gsap.to([dialRing, dialLabel], { autoAlpha: 1, duration: TV.time.hintFade, overwrite: true });
 
     // 숨쉬기: scale 0.9 ↔ 1.1, opacity 0.4 ↔ 1
     hint.pulse = gsap.fromTo(
@@ -514,9 +558,11 @@ function stopHint(fade = TV.time.ringOut) {
   dialLabel.classList.remove('is-urgent');
   const pulse = hint.pulse;
   hint.pulse = null;
+  // overwrite: 나타나는 중이던 트윈을 끊어야 링이 남지 않음
   gsap.to([dialRing, dialLabel], {
     autoAlpha: 0,
     duration: fade,
+    overwrite: true,
     onComplete: () => { if (pulse) pulse.kill(); },
   });
 }
@@ -732,6 +778,38 @@ function drawFx() {
 // TV 켜기 → 광고 → 꺼짐
 // ---------------------------------------------------------
 
+// ---------------------------------------------------------
+// TV 빛 (화면 글로우 색 + 방에 번지는 빛 세기)
+// ---------------------------------------------------------
+
+// 현재 화면 대표색
+function setGlowColor(color) {
+  stage.style.setProperty('--screen-glow', color);
+}
+
+// 켜지는 순간 번쩍이며 확 밝아짐 (타임라인 tl 의 at 지점)
+function addGlowFlash(tl, at) {
+  tl.to(glow, { k: GLOW.flash, duration: GLOW.flashIn, ease: 'power2.out', overwrite: true }, at)
+    .to(glow, { k: 1, duration: GLOW.flashOut, ease: 'power1.out' }, at + GLOW.flashIn);
+}
+
+// 매 프레임: 불규칙 깜빡임 + opacity 반영 (값이 바뀔 때만 DOM 갱신)
+function updateGlow(time) {
+  const t = time / 1000;
+  if (t >= glow.next) {
+    glow.jitter = (Math.random() * 2 - 1) * GLOW.flicker;
+    const [a, b] = GLOW.flickerGap;
+    glow.next = t + a + Math.random() * (b - a);
+  }
+  if (glow.k <= 0 && glow.last === 0) return;
+  const k = Math.max(glow.k, 0);
+  const room = k > 0 ? clamp(k * (GLOW.roomOpacity + glow.jitter), 0, 1) : 0;
+  const shelf = k > 0 ? clamp(k * (GLOW.shelfOpacity + glow.jitter), 0, 1) : 0;
+  roomGlow.style.opacity = room.toFixed(3);
+  shelfGlow.style.opacity = shelf.toFixed(3);
+  glow.last = k > 0 ? 1 : 0;
+}
+
 // 즉시 처음 상태(꺼짐)로 되돌림
 function resetTv() {
   stopSequence();
@@ -743,7 +821,10 @@ function resetTv() {
   gsap.set(dialKnob, { rotation: 0 });
   gsap.set(tvScreen, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
   gsap.set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
-  gsap.set(buymore, { autoAlpha: 0, scale: 1, scaleX: 1, x: 0, skewX: 0, filter: 'none' });
+  gsap.set(buymore, { autoAlpha: 0, scale: 1, scaleX: 1, x: 0, skewX: 0, clearProps: 'filter' });
+  gsap.killTweensOf(glow);
+  glow.k = 0;
+  setGlowColor(GLOW.colors.ad);
 }
 
 function powerOn() {
@@ -760,10 +841,10 @@ function powerOn() {
   const tl = gsap.timeline();
   powerTl = tl;
 
-  // 1) 다이얼 0° → 90° + 딸깍, 링·라벨 사라짐
+  // 1) 다이얼 0° → 90° + 딸깍, 링·라벨 사라짐 (예약된 유도도 바로 취소)
+  stopHint(T.ringOut);
   tl.to(dialKnob, { rotation: TV.dialOnAngle, duration: T.dialTurn, ease: 'back.out(2)' }, 0)
-    .call(playClick, null, 0)
-    .call(() => stopHint(T.ringOut), null, 0);
+    .call(playClick, null, 0);
 
   // 2) CRT 켜짐: 흰 가로줄 폭 0 → 100% → 위아래로 펼쳐지며 번쩍
   tl.set(tvScreen, { autoAlpha: 1, scaleX: 1, scaleY: 1 }, T.dialTurn)
@@ -771,10 +852,11 @@ function powerOn() {
     .to(tvBeam, { scaleX: 1, duration: T.lineGrow, ease: 'power2.out' })
     .to(tvBeam, { scaleY: 1, duration: T.lineOpen, ease: 'power2.in' });
 
-  // 3) 지지직: 스노우 노이즈 + 띠 + 소리
+  // 3) 지지직: 스노우 노이즈 + 띠 + 소리 (번쩍과 함께 방에 빛이 확 번짐)
   tl.addLabel('static')
-    .call(() => { startFx(N); playStatic(N.duration); }, null, 'static')
-    .to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'static');
+    .call(() => { setGlowColor(GLOW.colors.ad); startFx(N); playStatic(N.duration); }, null, 'static');
+  addGlowFlash(tl, tl.labels.static);
+  tl.to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'static');
 
   // 4) 노이즈가 걷히며 ad1 재생
   tl.call(() => {
@@ -795,6 +877,8 @@ function addCrtOff(tl, at) {
     // 가운데 점으로 줄어듦
     .to(tvScreen, { scaleX: 0, duration: T.offShrink, ease: 'power2.in' }, at + T.offFlatten)
     .set(tvScreen, { autoAlpha: 0 }, at + T.offFlatten + T.offShrink)
+    // 방에 번진 빛도 화면과 같이 꺼짐
+    .to(glow, { k: 0, duration: T.offFlatten + T.offShrink, ease: 'power2.in', overwrite: true }, at)
     // 다이얼 90° → 0°
     .to(dialKnob, { rotation: 0, duration: T.dialTurn, ease: 'back.out(2)' }, at);
   return tl;
@@ -844,11 +928,13 @@ function autoOn() {
 
   // 노이즈 아래에 BUY MORE! 를 미리 깔아둠
   gsap.set(tvScreen, { autoAlpha: 1, scaleX: 1, scaleY: 1 });
-  gsap.set(buymore, { autoAlpha: 1, scale: 1, x: 0, skewX: 0, filter: 'none' });
+  gsap.set(buymore, { autoAlpha: 1, scale: 1, x: 0, skewX: 0, clearProps: 'filter' });
+  setGlowColor(GLOW.colors.buymore);
   startFx(A.burst);
   playStatic(A.burst.duration, A.burstVolume);
 
-  // 흰색 번쩍
+  // 흰색 번쩍 + 어두운 방에 빛이 확 번짐
+  addGlowFlash(tl, 0);
   tl.set(tvBeam, { autoAlpha: 1, scaleX: 1, scaleY: 1 }, 0)
     .to(tvBeam, { autoAlpha: 0, duration: A.flash, ease: 'power1.out' }, 0)
     // 노이즈가 걷히되 옅게 계속 깔림
@@ -928,7 +1014,9 @@ function corrupt() {
     }, i * 0.06);
   }
   tl.set(buymore, { autoAlpha: 0 }, A.corrupt)
-    .to(fx, { opacity: A.ambientNoise, duration: 0.2 }, A.corrupt);
+    .to(fx, { opacity: A.ambientNoise, duration: 0.2 }, A.corrupt)
+    // 화면이 비면 방 빛도 거의 꺼짐 (옅은 노이즈만)
+    .to(glow, { k: 0.2, duration: 0.2, overwrite: true }, A.corrupt);
 }
 
 // 진행 중인 모든 TV 연출·소리·영상 정지
@@ -1047,6 +1135,9 @@ function tick(time) {
     cursor.classList.toggle('is-dial', dialHover);
     tvGlare.classList.toggle('is-bright', tvHover);
   }
+
+  // 방에 번지는 TV 빛 깜빡임
+  updateGlow(time);
 
   // 노이즈
   if (glitchActive) drawGlitchNoise();

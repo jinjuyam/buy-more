@@ -91,16 +91,43 @@ body.has-cursor * {
 
 /* ---------- TV 유리 화면 (stage 안이라 단위는 이미지 원본 픽셀) ---------- */
 
-/* 유리 영역: 위치·모서리는 JS 가 SCENES / TV 상수로 지정 */
+/* 유리 영역: 위치·모서리는 JS 가 SCENES / TV 상수로 지정
+   (화면 빛 box-shadow 가 밖으로 번지도록 overflow 는 열어둠) */
 #tv-glass {
   position: absolute;
-  overflow: hidden;
+}
+
+/* ---------- 방에 번지는 TV 빛 ---------- */
+
+/* 현재 화면 대표색 (JS 가 단계별로 바꿈) */
+#stage {
+  --screen-glow: rgba(255, 190, 120, 0.35);
+}
+
+.tv-light {
+  position: absolute;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;                   /* JS 가 매 프레임 깜빡임 반영 */
+}
+
+/* TV 화면 중심 기준 원형 (위치·크기는 JS) */
+#room-glow {
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--screen-glow) 0%, rgba(0, 0, 0, 0) 60%);
+}
+
+/* TV장 윗면 가로 타원 반사광 */
+#shelf-glow {
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, var(--screen-glow) 0%, rgba(0, 0, 0, 0) 70%);
 }
 
 /* 꺼진 유리 위의 은은한 빛 (진입 화면에서 "누를 수 있다" 신호) */
 #tv-glare {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   background: radial-gradient(
     ellipse at center,
     rgba(140, 196, 255, 0.28) 0%,
@@ -137,6 +164,8 @@ body.is-touch.state-overview #tv-glare {
   transform-origin: 50% 50%;
   opacity: 0;
   visibility: hidden;
+  /* 화면 빛이 테두리로 번짐 (꺼지면 opacity 0 이라 같이 사라짐) */
+  box-shadow: 0 0 32px 8px var(--screen-glow);
 }
 
 #tv-screen > * {
@@ -146,7 +175,14 @@ body.is-touch.state-overview #tv-glare {
   height: 100%;
 }
 
-/* 광고 영상: 화면을 꽉 채움 */
+/* 화면 질감: 살짝 뭉개지고 대비 낮은 브라운관 느낌 (video, img 공통) */
+.ad,
+#buymore .content {
+  filter: blur(0.4px) contrast(0.9) saturate(1.08) brightness(0.94);
+}
+
+/* 광고 영상: 화면을 꽉 채움
+   (영상 블룸은 매 프레임 복제하면 무거워서 생략 → #tv-screen box-shadow 글로우로 대신) */
 .ad {
   object-fit: cover;
   visibility: hidden;
@@ -158,10 +194,24 @@ body.is-touch.state-overview #tv-glare {
 
 /* "BUY MORE!" 화면: 심장 뛰듯 커졌다 작아짐 */
 #buymore {
-  object-fit: cover;
-  max-width: none;
   transform-origin: 50% 50%;
   visibility: hidden;
+}
+
+#buymore img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+}
+
+/* 블룸: 같은 이미지를 흐리게 밝혀 screen 으로 얹음 */
+#buymore .bloom {
+  filter: blur(16px) brightness(1.2);
+  mix-blend-mode: screen;
+  opacity: 0.35;
 }
 
 /* 지지직 노이즈 캔버스 */
@@ -178,16 +228,28 @@ body.is-touch.state-overview #tv-glare {
   --px: 1px;
   pointer-events: none;
   background:
-    radial-gradient(
-      ellipse at center,
-      rgba(0, 0, 0, 0) 56%,
-      rgba(0, 0, 0, 0.48) 100%
-    ),
     repeating-linear-gradient(
       to bottom,
       rgba(0, 0, 0, 0.18) 0 var(--px),
       rgba(0, 0, 0, 0) var(--px) calc(var(--px) * 2)
     );
+}
+
+/* 유리 느낌 오버레이 (스캔라인 위)
+   단위는 이미지 픽셀 (TV 화면 822×652 기준) */
+.glass {
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 48px 16px rgba(0, 0, 0, 0.75),
+    inset 0 0 8px 2px rgba(0, 0, 0, 0.9);
+  background:
+    /* 왼쪽 위 작은 흰 반사 */
+    radial-gradient(ellipse 12% 8% at 18% 14%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)),
+    /* 대각선 은은한 광택 */
+    linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 40%),
+    /* 모서리 어둡게 */
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.55) 100%);
 }
 
 /* 흰색 가로줄 → 화면 가득 번쩍 */
