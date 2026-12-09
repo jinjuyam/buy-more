@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>BUY MORE! :)</title>
-<link rel="stylesheet" href="style.css?v=202612092305">
+<link rel="stylesheet" href="style.css?v=202612100003">
 </head>
 <body class="is-loading state-overview">
 
@@ -32,6 +32,13 @@
           <div id="buymore">
             <img class="content" src="assets/buymore.png" alt="" draggable="false">
             <img class="bloom" src="assets/buymore.png" alt="" draggable="false">
+          </div>
+          <!-- 잠식 영상 (BUY MORE! 화면이 뜰 때 미리 받아둠) -->
+          <video id="ad3" class="ad" playsinline webkit-playsinline preload="none"></video>
+          <!-- 엔딩 "BUY MORE?" 화면: 이미지가 없으면 CSS 파스텔 화면이 대신 보임 -->
+          <div id="buymore-q">
+            <div class="q-fallback"><span>BUY MORE?</span></div>
+            <img class="content" src="assets/buymore-q.png" alt="" draggable="false" onerror="this.remove()">
           </div>
           <!-- 지지직 노이즈 -->
           <canvas id="fx"></canvas>
@@ -98,6 +105,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script src="main.js?v=202612092305"></script>
+  <script src="main.js?v=202612100003"></script>
 </body>
 </html>

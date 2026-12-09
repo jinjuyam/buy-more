@@ -105,7 +105,31 @@ const AFTER = {
   titleBlinks: 3,                         // 헤더 "BUY MORE!" 깜빡임 횟수
   titleBlink: 0.12,                       // 깜빡임 한 번 (켜짐/꺼짐 각각)
   restore: 0.3,                           // 돌아가기 때 조명 원복
-  corrupt: 0.6,                           // (임시) 잠식 시작 글리치 시간
+};
+
+// 잠식 영상 → 엔딩 (BUY MORE? → 처음으로)
+const CORRUPT_VIDEO = 'assets/ad3.mp4';
+const ENDING = {
+  flinch: { scale: 0.97, duration: 0.2 },  // 탭 순간 화면 움찔
+  glitch: 0.15,                            // 잠식 시작 글리치
+  glitchFx: { bands: [6, 10], strength: 1 },
+  glowColors: [                            // 재생 중 방 빛: 형광 핑크 ↔ 초록
+    'rgba(255, 61, 242, 0.45)',
+    'rgba(157, 255, 58, 0.4)',
+  ],
+  glowPeriod: 2,                           // 핑크 ↔ 초록 주기
+  burstAt: 8.15,                           // 영상 안에서 터지는 순간(초)
+  burstFlash: 0.1,                         // 하얗게 번쩍
+  burstColor: 'rgba(255, 255, 255, 0.7)',
+  burstGlow: 0.1,                          // 터진 뒤 방 빛 opacity
+  endStatic: { duration: 1, volume: 0.25, bands: [4, 7], strength: 1 }, // 영상 끝 지지직
+  lightsOn: 0.05,                          // "탁!" 방 조명 원복 시간
+  questionGlow: 'rgba(255, 170, 220, 0.4)',// BUY MORE? 파스텔 핑크
+  questionBeat: 0.8,                       // BUY MORE? 박동 주기
+  questionScale: 1.03,
+  questionTitle: 'BUY MORE?',
+  title: 'BUY MORE!',
+  resetFade: 0.3,                          // 처음으로 돌아갈 때 화면·빛 꺼짐
 };
 
 // TV 빛 (화면 테두리 글로우 + 방에 번지는 빛)
@@ -132,6 +156,8 @@ const SOUND = {
   click: { freq: 1800, duration: 0.03, volume: 0.2 },  // 다이얼 "딸깍" (사각파)
   static: { volume: 0.15, freq: 2400, q: 0.8 },        // 지지직 (화이트노이즈 + 밴드패스)
   thud: { freq: 80, duration: 0.06, volume: 0.3 },     // 정전 "툭" (사인파)
+  chime: { freqs: [1320, 1760], duration: 0.08, volume: 0.2 }, // 결제음 "딸랑"
+  switch: { duration: 0.025, freq: 1800, volume: 0.5 },        // 불 켜는 "탁"
 };
 
 const EASE = 'power3.inOut';
@@ -157,6 +183,8 @@ const fxCtx = fx.getContext('2d');
 const crtOverlay = tvScreen.querySelector('.crt-overlay');
 const tvBeam = $('#tv-beam');
 const buymore = $('#buymore');
+const ad3 = $('#ad3');
+const buymoreQ = $('#buymore-q');
 const roomGlow = $('#room-glow');
 const shelfGlow = $('#shelf-glow');
 const headerTitle = $('#header-title');
@@ -181,11 +209,12 @@ let scene = null;             // SCENES[sceneKey]
 let state = 'overview';       // overview | zooming | zoomed | returning
 // TV 단계:
 //   off(꺼짐) → starting(켜지는 중) → playing(광고) → ending(끝 지지직·꺼짐)
-//   → blackout(정전·정적) → autoOn(저절로 켜짐) → buymore(대기) → corrupt(잠식)
-//   stopping: 돌아가기 직전 빠른 꺼짐
+//   → blackout(정전·정적) → autoOn(저절로 켜짐) → buymore(대기)
+//   → corrupting(잠식 영상) → corruptEnd(지지직) → question(BUY MORE? 대기)
+//   stopping: 처음으로 돌아가는 중
 let power = 'off';
 // 입력(화면 바깥 탭 포함)을 무시하는 단계 — BACK/ESC 는 예외
-const LOCKED = ['blackout', 'autoOn', 'stopping'];
+const LOCKED = ['blackout', 'autoOn', 'corrupting', 'corruptEnd', 'stopping'];
 let viewW = 0;
 let viewH = 0;
 
@@ -215,6 +244,11 @@ let heartbeatTween = null;    // BUY MORE! 박동
 // TV 빛 세기 k (0 꺼짐 ~ 1 평소, 번쩍일 땐 1 초과) + 깜빡임
 const glow = { k: 0, jitter: 0, next: 0, last: -1 };
 let titleTl = null;           // 헤더 "BUY MORE!" 깜빡임
+let qBeatTween = null;        // BUY MORE? 박동
+let glowColorTween = null;    // 잠식 중 핑크 ↔ 초록 빛
+let activeVideo = null;       // 지금 소리 나는 영상 (음소거 토글 대상)
+let burstDone = false;        // 잠식 영상 8.15초 번쩍 처리 여부
+let ad3Loaded = false;
 let audioCtx = null;
 let staticSound = null;       // 재생 중인 지지직 소리 (즉시 정지용)
 let currentAd = -1;           // 재생 중인 광고 번호
@@ -466,41 +500,26 @@ function zoomIn() {
   });
 }
 
-// BACK / ESC / TV 바깥: 어느 단계든 소리·영상 정지 → (화면 켜져 있으면 빠른 꺼짐)
-// → 방 조명 원복 → 줌아웃 → 처음 상태로 리셋
+// BACK / ESC / TV 바깥 / BUY MORE? 탭: 어느 단계든 처음으로
+// 영상·소리·연출 즉시 정지 → 방 조명·헤더 원복 → 1초 줌아웃 → 꺼진 상태로 리셋
 function goBack() {
   if (state !== 'zoomed' || power === 'stopping') return;
   stopHint();
 
-  if (power === 'off') {
-    zoomOut();
-    return;
-  }
-
-  const screenOn = Number(gsap.getProperty(tvScreen, 'opacity')) > 0;
-
-  // 진행 중인 연출 중단, 영상·소리 즉시 정지
   stopSequence();
+  stopFx();
   power = 'stopping';
   restoreRoom(AFTER.restore);
   restoreTitle();
 
-  const done = () => {
-    resetTv();
-    zoomOut();
-  };
+  // 화면과 방 빛은 줌아웃과 함께 서서히 꺼짐
+  gsap.to(tvScreen, { autoAlpha: 0, duration: ENDING.resetFade, overwrite: true });
+  gsap.to(glow, { k: 0, duration: ENDING.resetFade, overwrite: true });
 
-  if (!screenOn) {
-    done();
-    return;
-  }
-  const tl = gsap.timeline({ onComplete: done });
-  powerTl = tl;
-  addCrtOff(tl, 0);
-  tl.timeScale(tl.duration() / TV.time.quickOff);
+  zoomOut(resetTv);
 }
 
-function zoomOut() {
+function zoomOut(onDone) {
   if (state !== 'zoomed') return;
   setState('returning');
   body.classList.remove('ui-zoomed');
@@ -509,6 +528,7 @@ function zoomOut() {
   parTween = gsap.to(par, { w: 1, duration: DURATION.back, ease: EASE });
   animateCamera(compose('overview'), DURATION.back, () => {
     setState('overview');
+    if (onDone) onDone();
   });
 }
 
@@ -617,6 +637,46 @@ function playThud() {
   osc.stop(t + duration);
 }
 
+// 결제음 "딸랑": 사인파 1320Hz → 1760Hz
+function playChime() {
+  if (!canPlaySfx()) return;
+  const { freqs, duration, volume } = SOUND.chime;
+  const t0 = audioCtx.currentTime;
+  freqs.forEach((f, i) => {
+    const t = t0 + i * duration;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = f;
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + duration);
+  });
+}
+
+// 스위치 "탁": 아주 짧은 고음 노이즈
+function playSwitch() {
+  if (!canPlaySfx()) return;
+  const { duration, freq, volume } = SOUND.switch;
+  const t = audioCtx.currentTime;
+  const len = Math.ceil(audioCtx.sampleRate * duration);
+  const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const src = audioCtx.createBufferSource();
+  const filter = audioCtx.createBiquadFilter();
+  const gain = audioCtx.createGain();
+  src.buffer = buffer;
+  filter.type = 'highpass';
+  filter.frequency.value = freq;
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+  src.connect(filter).connect(gain).connect(audioCtx.destination);
+  src.start(t);
+}
+
 // "지지직": 화이트노이즈 + 밴드패스 필터
 function playStatic(duration, volume = SOUND.static.volume) {
   stopStatic();
@@ -668,6 +728,7 @@ function primeAds() {
 
 function stopAds() {
   currentAd = -1;
+  if (videos.includes(activeVideo)) activeVideo = null;
   videos.forEach((v) => {
     v.onended = null;
     v.onplaying = null;
@@ -682,6 +743,7 @@ function stopAds() {
 function playAd(i, onStarted) {
   const v = videos[i];
   currentAd = i;
+  activeVideo = v;
   v.muted = isMuted();
   v.currentTime = 0;
 
@@ -822,6 +884,7 @@ function resetTv() {
   gsap.set(tvScreen, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
   gsap.set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
   gsap.set(buymore, { autoAlpha: 0, scale: 1, scaleX: 1, x: 0, skewX: 0, clearProps: 'filter' });
+  gsap.set(buymoreQ, { autoAlpha: 0, scale: 1 });
   gsap.killTweensOf(glow);
   glow.k = 0;
   setGlowColor(GLOW.colors.ad);
@@ -926,6 +989,14 @@ function autoOn() {
   const tl = gsap.timeline();
   powerTl = tl;
 
+  // 잠식 영상 미리 받아두기 (탭 후 끊김 없게)
+  if (!ad3Loaded) {
+    ad3Loaded = true;
+    ad3.preload = 'auto';
+    ad3.src = CORRUPT_VIDEO;
+    ad3.load();
+  }
+
   // 노이즈 아래에 BUY MORE! 를 미리 깔아둠
   gsap.set(tvScreen, { autoAlpha: 1, scaleX: 1, scaleY: 1 });
   gsap.set(buymore, { autoAlpha: 1, scale: 1, x: 0, skewX: 0, clearProps: 'filter' });
@@ -977,6 +1048,7 @@ function blinkTitle() {
 function restoreTitle() {
   if (titleTl) titleTl.kill();
   titleTl = null;
+  headerTitle.textContent = ENDING.title;
   gsap.set(headerTitle, { autoAlpha: 1 });
 }
 
@@ -986,46 +1058,153 @@ function restoreRoom(duration = 0) {
   gsap.to(root, { '--room-bright': 1, '--room-sat': 1, duration, ease: 'power1.out' });
 }
 
-// 다음 단계(잠식) 시작 — 지금은 임시로 BUY MORE! 가 글리치하며 사라지기만
+// ---------------------------------------------------------
+// 잠식: BUY MORE! 탭 → ad3 재생 → 지지직 → 탁! 불 켜짐 + BUY MORE?
+// ---------------------------------------------------------
+
+// BUY MORE! 탭 — 반드시 탭 이벤트 안에서 호출 (ad3.play() 자동재생 제한)
 function corrupt() {
   if (power !== 'buymore') return;
-  power = 'corrupt';
-  console.log('corrupt start');
+  power = 'corrupting';
+  const E = ENDING;
+  ensureAudio();
 
+  // ※ 탭 이벤트 안에서 바로 재생 (소리 켜서)
+  burstDone = false;
+  activeVideo = ad3;
+  ad3.muted = isMuted();
+  ad3.currentTime = 0;
+  ad3.onended = corruptEnd;
+  const p = ad3.play();
+  if (p && p.catch) {
+    p.catch(() => {
+      // 소리 있는 재생이 막히면 음소거로라도 재생
+      ad3.muted = true;
+      ad3.play().catch(() => {});
+    });
+  }
+
+  // "딸랑" + 헤더 숨김 + 박동 멈춤
+  playChime();
   if (heartbeatTween) heartbeatTween.kill();
   heartbeatTween = null;
-  const A = AFTER;
+  if (titleTl) titleTl.kill();
+  gsap.set(headerTitle, { autoAlpha: 0 });
+
   const tl = gsap.timeline();
   powerTl = tl;
 
-  startFx(A.burst);
-  gsap.set(fx, { opacity: 0.4 });
-  playStatic(A.corrupt, A.burstVolume);
+  // 화면 움찔
+  tl.fromTo(tvScreen, { scale: E.flinch.scale }, { scale: 1, duration: E.flinch.duration, ease: 'back.out(3)' }, 0);
 
-  // 매 0.06초마다 위치·기울기·색이 튀는 글리치
-  const steps = Math.floor(A.corrupt / 0.06);
-  for (let i = 0; i < steps; i++) {
-    tl.set(buymore, {
-      x: randInt(-12, 12) * 4,
-      skewX: randInt(-12, 12),
-      scaleX: 1 + Math.random() * 0.2,
-      autoAlpha: Math.random() < 0.3 ? 0.2 : 1,
-      filter: `hue-rotate(${randInt(0, 360)}deg) contrast(1.6)`,
-    }, i * 0.06);
+  // 0.15초 글리치: 띠 밀림 + 번쩍
+  tl.call(() => { startFx(E.glitchFx); gsap.set(fx, { opacity: 0.48 }); }, null, 0)
+    .set(tvBeam, { autoAlpha: 0.8, scaleX: 1, scaleY: 1 }, 0)
+    .to(tvBeam, { autoAlpha: 0, duration: E.glitch, ease: 'power1.out' }, 0);
+  for (let i = 0; i < 4; i++) {
+    tl.set(buymore, { x: randInt(-6, 6) * 4, skewX: randInt(-8, 8) }, i * (E.glitch / 4));
   }
-  tl.set(buymore, { autoAlpha: 0 }, A.corrupt)
-    .to(fx, { opacity: A.ambientNoise, duration: 0.2 }, A.corrupt)
-    // 화면이 비면 방 빛도 거의 꺼짐 (옅은 노이즈만)
-    .to(glow, { k: 0.2, duration: 0.2, overwrite: true }, A.corrupt);
+
+  // 글리치 끝: BUY MORE! 숨기고 영상 표시, 깔린 노이즈·소리 정지, 방 빛 핑크 ↔ 초록
+  tl.call(() => {
+    gsap.set(buymore, { autoAlpha: 0, x: 0, skewX: 0 });
+    ad3.classList.add('is-front');
+    stopFx();
+    stopStatic();
+    startGlowCycle();
+  }, null, E.glitch);
+}
+
+// 잠식 중 방 빛: 형광 핑크 ↔ 초록
+function startGlowCycle() {
+  const [pink, green] = ENDING.glowColors;
+  if (glowColorTween) glowColorTween.kill();
+  setGlowColor(pink);
+  glowColorTween = gsap.to(stage, {
+    '--screen-glow': green,
+    duration: ENDING.glowPeriod / 2,
+    ease: 'sine.inOut',
+    yoyo: true,
+    repeat: -1,
+  });
+}
+
+// 영상 8.15초(터지는 순간): 화면·방 빛 0.1초 하얗게 번쩍 → 방 빛 아주 어둡게
+function corruptBurst() {
+  const E = ENDING;
+  if (glowColorTween) glowColorTween.pause();
+  setGlowColor(E.burstColor);
+
+  const tl = gsap.timeline();
+  powerTl = tl;
+  tl.set(tvBeam, { autoAlpha: 1, scaleX: 1, scaleY: 1 }, 0)
+    .to(tvBeam, { autoAlpha: 0, duration: E.burstFlash, ease: 'power1.in' }, 0)
+    .set(glow, { k: GLOW.flash }, 0)
+    .call(() => { if (glowColorTween) glowColorTween.resume(); }, null, E.burstFlash)
+    .to(glow, { k: E.burstGlow / GLOW.roomOpacity, duration: E.burstFlash, ease: 'power2.out' }, E.burstFlash);
+}
+
+// 영상 끝: 스노우 노이즈 + 지지직 1초
+function corruptEnd() {
+  if (power !== 'corrupting') return;
+  power = 'corruptEnd';
+  ad3.onended = null;
+  const S = ENDING.endStatic;
+  startFx(S);
+  gsap.set(fx, { opacity: 1 });
+  playStatic(S.duration, S.volume);
+  powerTl = gsap.timeline().call(lightsOn, null, S.duration);
+}
+
+// 탁! 한 번에: 노이즈·소리 끊김, 방 조명 원복, BUY MORE? 표시
+function lightsOn() {
+  const E = ENDING;
+  power = 'question';
+
+  stopFx();
+  stopStatic();
+  stopAd3();
+  if (glowColorTween) glowColorTween.kill();
+  glowColorTween = null;
+
+  gsap.killTweensOf(root);
+  gsap.to(root, { '--room-bright': 1, '--room-sat': 1, duration: E.lightsOn, ease: 'none' });
+  playSwitch();
+
+  setGlowColor(E.questionGlow);
+  gsap.killTweensOf(glow);
+  glow.k = 1;
+
+  gsap.set(buymoreQ, { autoAlpha: 1, scale: 1 });
+  headerTitle.textContent = E.questionTitle;
+  gsap.set(headerTitle, { autoAlpha: 1 });
+
+  // 대기: 0.8초 주기 scale 1 ↔ 1.03
+  qBeatTween = gsap.fromTo(
+    buymoreQ,
+    { scale: 1 },
+    { scale: E.questionScale, duration: E.questionBeat / 2, ease: 'sine.inOut', yoyo: true, repeat: -1 },
+  );
+}
+
+function stopAd3() {
+  ad3.onended = null;
+  ad3.pause();
+  ad3.muted = true;
+  try { ad3.currentTime = 0; } catch (e) { /* 아직 로드 전 */ }
+  ad3.classList.remove('is-front');
+  if (activeVideo === ad3) activeVideo = null;
 }
 
 // 진행 중인 모든 TV 연출·소리·영상 정지
 function stopSequence() {
   if (powerTl) powerTl.kill();
   powerTl = null;
-  if (heartbeatTween) heartbeatTween.kill();
-  heartbeatTween = null;
+  [heartbeatTween, qBeatTween, glowColorTween, titleTl].forEach((t) => { if (t) t.kill(); });
+  heartbeatTween = qBeatTween = glowColorTween = titleTl = null;
+  burstDone = false;
   stopAds();
+  stopAd3();
   stopStatic();
 }
 
@@ -1136,6 +1315,12 @@ function tick(time) {
     tvGlare.classList.toggle('is-bright', tvHover);
   }
 
+  // 잠식 영상이 터지는 순간 (영상 시간 기준이라 버퍼링돼도 정확)
+  if (power === 'corrupting' && !burstDone && ad3.currentTime >= ENDING.burstAt) {
+    burstDone = true;
+    corruptBurst();
+  }
+
   // 방에 번지는 TV 빛 깜빡임
   updateGlow(time);
 
@@ -1165,11 +1350,13 @@ viewport.addEventListener('click', (e) => {
     if (power === 'off') {
       powerOn();                        // 다이얼 또는 화면 → 켜기
     } else if (power === 'buymore' && onScreen) {
-      corrupt();                        // BUY MORE! 화면 → 다음 단계
+      corrupt();                        // BUY MORE! 화면 → 잠식 영상
+    } else if (power === 'question' && onScreen) {
+      goBack();                         // BUY MORE? 화면 → 처음으로
     }
     // 그 외(재생·연출 중)는 무시
   } else if (!LOCKED.includes(power)) {
-    goBack();                           // TV 바깥 → 돌아가기 (정전·자동 켜짐 중엔 무시)
+    goBack();                           // TV 바깥 → 처음으로 (연출 중엔 무시)
   }
 });
 
@@ -1178,13 +1365,13 @@ btnBack.addEventListener('click', (e) => {
   goBack();
 });
 
-// 음소거 토글: 광고 소리 + 효과음
+// 음소거 토글: 광고·잠식 영상 소리 + 효과음
 btnMute.addEventListener('click', (e) => {
   e.stopPropagation();
   const muted = btnMute.classList.toggle('is-muted');
   btnMute.setAttribute('aria-pressed', String(muted));
   btnMute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-  if (currentAd >= 0) videos[currentAd].muted = muted;
+  if (activeVideo) activeVideo.muted = muted;
   if (muted) stopStatic();
   else ensureAudio();
 });
