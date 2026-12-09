@@ -6,11 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>BUY MORE! :)</title>
-<!-- VHS 화면용 픽셀 폰트 -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
-<link rel="stylesheet" href="style.css?v=c425688">
+<link rel="stylesheet" href="style.css?v=202612092251">
 </head>
 <body class="is-loading state-overview">
 
@@ -23,15 +19,17 @@
       <!-- TV 유리 화면 (이미지와 같이 움직임) -->
       <div id="tv-glass">
         <div id="tv-glare"></div>
-        <!-- CRT 전원 연출 레이어 -->
-        <div id="tv-crt">
-          <!-- placeholder: 다음 단계에서 광고 영상으로 교체 -->
-          <div id="tv-screen">
-            <span class="vhs vhs-tl">PLAY ▶</span>
-            <span class="vhs vhs-tr">SP</span>
-            <span class="vhs vhs-bl">CH 03</span>
-          </div>
-          <canvas id="tv-noise"></canvas>
+        <!-- 켜진 TV 화면: CRT 켜짐/꺼짐 연출로 늘였다 줄였다 함 (처음엔 opacity 0) -->
+        <div id="tv-screen">
+          <!-- 광고 영상 2개를 겹쳐 두고 끊김 없이 전환 -->
+          <!-- src 는 main.js 의 ADS 상수에서 지정 -->
+          <video id="ad" class="ad" playsinline webkit-playsinline preload="auto"></video>
+          <video id="ad2" class="ad" playsinline webkit-playsinline preload="auto"></video>
+          <!-- 지지직 노이즈 -->
+          <canvas id="fx"></canvas>
+          <!-- CRT 오버레이: 스캔라인 + 가장자리 어둡게 -->
+          <div class="crt-overlay"></div>
+          <!-- 켜질 때 흰 가로줄 / 번쩍 -->
           <div id="tv-beam"></div>
         </div>
       </div>
@@ -63,8 +61,8 @@
     </div>
     <div class="header-center"><strong>BUY MORE!</strong></div>
     <div class="header-right">
-      <!-- 음소거 토글 (지금은 UI 만) -->
-      <button id="btn-mute" class="header-btn icon-btn is-muted" type="button" aria-label="Unmute" aria-pressed="true">
+      <!-- 음소거 토글: 광고 소리 + 효과음 모두에 적용 (기본: 소리 켜짐) -->
+      <button id="btn-mute" class="header-btn icon-btn" type="button" aria-label="Mute" aria-pressed="false">
         <i data-lucide="volume-x" class="icon-muted"></i>
         <i data-lucide="volume-2" class="icon-unmuted"></i>
       </button>
@@ -90,6 +88,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script src="main.js?v=c425688"></script>
+  <script src="main.js?v=202612092251"></script>
 </body>
 </html>

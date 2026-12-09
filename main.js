@@ -1,6 +1,8 @@
 /* =========================================================
    BUY MORE! — 레트로 방 미디어아트
-   진입 화면(overview) → TV 확대(zoomed) → 다이얼로 TV 켜기(off ↔ on)
+   진입 화면(overview) → TV 확대(zoomed)
+   → 다이얼로 TV 켜기 → 광고 ad1 → ad2 재생 → 자동 꺼짐
+   입력은 click(=tap)만 사용
    ========================================================= */
 
 // ---------------------------------------------------------
@@ -13,22 +15,25 @@ const SCENES = {
     src: 'assets/room_4k.png', w: 3840, h: 2161,
     screen: { x: 1534, y: 721,  w: 822,  h: 652 },   // TV 유리 화면
     tv:     { x: 1454, y: 621,  w: 1176, h: 810 },   // TV 본체 전체
-    dial:   { x: 2464, y: 712,  size: 96, cx: 2512, cy: 760 }, // 위쪽 다이얼 손잡이
+    dial:   { x: 2464, y: 712,  size: 96 },          // 위쪽 다이얼 손잡이
   },
   mobile: {
     src: 'assets/room_square.png', w: 3584, h: 3584,
     screen: { x: 1406, y: 1432, w: 822,  h: 652 },
     tv:     { x: 1326, y: 1332, w: 1176, h: 810 },
-    dial:   { x: 2336, y: 1423, size: 96, cx: 2384, cy: 1471 },
+    dial:   { x: 2336, y: 1423, size: 96 },
   },
 };
+
+// 광고 영상 (순서대로 재생)
+const ADS = ['assets/ad1.mp4', 'assets/ad2.mp4'];
 
 // 구도 비율
 const COMPOSE = {
   mobileOverviewTvWidth: 0.72,   // 모바일 진입: TV 본체 폭 = 화면 폭의 72%
   mobileOverviewTvCenterY: 0.46, // 모바일 진입: TV 본체 중심 = 화면 세로 46%
   pcZoomScreenHeight: 0.72,      // PC 확대: TV 화면 높이 = 화면 높이의 72%
-  mobileZoomTvWidth: 0.96,       // 모바일 확대: TV 본체 폭 = 화면 폭의 96% (다이얼 안 잘리게)
+  mobileZoomTvWidth: 0.96,       // 모바일 확대: TV 본체 폭 = 화면 폭의 96% (다이얼이 보이게)
 };
 
 // 패럴랙스
@@ -40,7 +45,7 @@ const PARALLAX = {
   swayPeriod: 8,      // 자이로 불가 시 자동 흔들림 주기(초)
 };
 
-// 애니메이션 시간(초)
+// 화면 전환 시간(초)
 const DURATION = {
   zoomPc: 1.2,
   zoomMobile: 1.0,
@@ -49,39 +54,46 @@ const DURATION = {
   loaderFade: 0.6,
 };
 
-// TV 켜기/끄기
+// TV 켜기/재생/끄기
 const TV = {
   screenRadius: '4%',     // 유리 화면 모서리
   dialOnAngle: 90,        // 켜졌을 때 다이얼 각도(도)
   ringSize: 160,          // 빛 링 지름 (이미지 픽셀)
-  hitSize: 160,           // 다이얼 터치 영역 지름 (이미지 픽셀)
+  hitSize: 160,           // 다이얼 누르는 영역 지름 (이미지 픽셀)
   ringBorder: 2,          // 링 선 굵기 (화면 px, 배율 보정)
+  ringColor: 'rgba(255, 200, 140, 0.8)',
+  ringGlow: 'rgba(255, 168, 96, 0.56)',
   ringScale: [0.9, 1.1],  // 링 숨쉬기 크기
   ringOpacity: [0.4, 1],  // 링 숨쉬기 투명도
-  vhsFontRatio: 0.08,     // VHS 글자 크기 = 화면 높이의 8%
-  vhsPadRatio: 0.06,      // VHS 글자 여백 = 화면 높이의 6%
-  beamScaleY: 0.01,       // 가로줄 두께 (화면 높이 대비)
+  labelGap: 8,            // 링 아래 "TURN ON" 라벨 간격 (화면 px)
+  beamScaleY: 0.01,       // 흰 가로줄 / 꺼질 때 납작한 두께 (화면 높이 대비)
+  noise: {
+    start: { duration: 0.8, bands: [2, 4], strength: 0.8 },  // 켜질 때 지지직
+    end:   { duration: 1.2, bands: [4, 7], strength: 1 },    // 광고 끝 지지직 (더 강하게)
+  },
   time: {
     hintDelay: 0.6,       // 확대 끝나고 유도 시작까지
+    hintRestart: 1,       // 광고 끝나고 꺼진 뒤 유도 다시 시작까지
     hintIdle: 4,          // 반응 없으면 유도 강화까지
     ringPeriod: 2,        // 링 숨쉬기 주기
     ringPeriodFast: 1,    // 유도 강화 시 주기
     hintFade: 0.3,        // 링/라벨 나타남
-    dialTurn: 0.25,       // 다이얼 회전
     ringOut: 0.2,         // 링/라벨 사라짐
-    lineGrow: 0.15,       // 가로줄 폭 0 → 100%
+    dialTurn: 0.25,       // 다이얼 회전
+    lineGrow: 0.15,       // 흰 가로줄 폭 0 → 100%
     lineOpen: 0.25,       // 가로줄 위아래로 펼침
-    noise: 0.5,           // 노이즈 지직거림
-    offFlatten: 0.2,      // 끄기: 납작해짐
-    offShrink: 0.15,      // 끄기: 점으로 줄어듦
-    quickOff: 0.3,        // 돌아가기 전 빠른 끄기 총 시간
+    noiseFade: 0.3,       // 노이즈 걷힘
+    offFlatten: 0.2,      // 꺼짐: 납작해짐
+    offShrink: 0.15,      // 꺼짐: 점으로 줄어듦
+    quickOff: 0.3,        // 돌아가기 전 빠른 꺼짐 총 시간
+    adStartTimeout: 4,    // 광고가 이 시간 안에 안 뜨면 노이즈를 걷어냄
   },
 };
 
 // 효과음 (Web Audio)
 const SOUND = {
-  click: { freq: 1800, duration: 0.03, volume: 0.2 },  // 다이얼 "딸깍"
-  noise: { duration: 0.4, volume: 0.08 },              // 켜질 때 화이트노이즈
+  click: { freq: 1800, duration: 0.03, volume: 0.2 },  // 다이얼 "딸깍" (사각파)
+  static: { volume: 0.15, freq: 2400, q: 0.8 },        // 지지직 (화이트노이즈 + 밴드패스)
 };
 
 const EASE = 'power3.inOut';
@@ -90,7 +102,7 @@ const EASE = 'power3.inOut';
 // 환경 / DOM
 // ---------------------------------------------------------
 
-// 터치 기기 여부 (호버 불가 = 모바일 인터랙션)
+// 터치 기기 여부 (호버 불가 = 커스텀 커서·마우스 패럴랙스 없음)
 const IS_TOUCH = window.matchMedia('(hover: none)').matches;
 
 const $ = (sel) => document.querySelector(sel);
@@ -100,9 +112,11 @@ const stage = $('#stage');
 const imgs = { pc: $('#room-pc'), mobile: $('#room-mobile') };
 const tvGlass = $('#tv-glass');
 const tvGlare = $('#tv-glare');
-const tvCrt = $('#tv-crt');
 const tvScreen = $('#tv-screen');
-const tvNoise = $('#tv-noise');
+const videos = [$('#ad'), $('#ad2')];
+const fx = $('#fx');
+const fxCtx = fx.getContext('2d');
+const crtOverlay = tvScreen.querySelector('.crt-overlay');
 const tvBeam = $('#tv-beam');
 const dialKnob = $('#dial-knob');
 const dialRing = $('#dial-ring');
@@ -122,7 +136,8 @@ const loader = $('#loader');
 let sceneKey = null;          // 'pc' | 'mobile'
 let scene = null;             // SCENES[sceneKey]
 let state = 'overview';       // overview | zooming | zoomed | returning
-let power = 'off';            // off | turningOn | on | turningOff
+// TV 전원: off | starting(켜지는 중) | playing(광고) | ending(끝 지지직·꺼지는 중) | stopping(돌아가기용 꺼짐)
+let power = 'off';
 let viewW = 0;
 let viewH = 0;
 
@@ -137,13 +152,20 @@ let motionMode = IS_TOUCH ? 'sway' : 'mouse'; // mouse | gyro | sway
 let gyroBase = null;          // 자이로 기준 앞뒤 기울기
 let camTween = null;
 let parTween = null;
-let noiseActive = false;      // 전체 화면 글리치 노이즈
-let tvNoiseActive = false;    // TV 화면 안 노이즈
-let audioCtx = null;
+let glitchActive = false;     // 줌인 순간 전체 화면 글리치
 const mouse = { x: -999, y: -999, inside: false };
 
 // 켜기 유도
 const hint = { delay: null, idle: null, pulse: null, visible: false };
+
+// TV 화면 노이즈 (#fx)
+const fxState = { active: false, strength: 1, bands: [] };
+
+// 재생 관련
+let powerTl = null;           // 현재 켜기/끄기 타임라인
+let audioCtx = null;
+let staticSound = null;       // 재생 중인 지지직 소리 (즉시 정지용)
+let currentAd = -1;           // 재생 중인 광고 번호
 
 // ---------------------------------------------------------
 // 유틸
@@ -151,6 +173,7 @@ const hint = { delay: null, idle: null, pulse: null, visible: false };
 
 const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
 const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+const px = (v) => `${v}px`;
 
 function measure() {
   viewW = viewport.clientWidth;
@@ -174,10 +197,20 @@ function inRect(p, r) {
   return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 }
 
-// 다이얼 터치 영역 (중심 기준 원형)
-function inDial(p) {
+// 다이얼 중심 (이미지 픽셀)
+function dialCenter() {
   const d = scene.dial;
-  return Math.hypot(p.x - d.cx, p.y - d.cy) <= TV.hitSize / 2;
+  return { x: d.x + d.size / 2, y: d.y + d.size / 2 };
+}
+
+// 다이얼 누르는 영역 (중심 기준 원형)
+function inDial(p) {
+  const c = dialCenter();
+  return Math.hypot(p.x - c.x, p.y - c.y) <= TV.hitSize / 2;
+}
+
+function isMuted() {
+  return btnMute.classList.contains('is-muted');
 }
 
 // ---------------------------------------------------------
@@ -265,10 +298,6 @@ function animateCamera(to, duration, onDone) {
 // 장면(이미지) 전환: 가로 → PC 이미지 / 세로 → 모바일 이미지
 // ---------------------------------------------------------
 
-function px(v) {
-  return `${v}px`;
-}
-
 function setScene(key) {
   sceneKey = key;
   scene = SCENES[key];
@@ -294,14 +323,9 @@ function setScene(key) {
     borderRadius: TV.screenRadius,
   });
 
-  // VHS 글자: 화면 높이 기준 (4의 배수로 반올림)
-  const round4 = (v) => Math.round(v / 4) * 4;
-  tvScreen.style.fontSize = px(round4(r.h * TV.vhsFontRatio));
-  tvScreen.style.setProperty('--vhs-pad', px(round4(r.h * TV.vhsPadRatio)));
-
-  // TV 화면 노이즈 캔버스: 1/4 해상도
-  tvNoise.width = Math.ceil(r.w / 4);
-  tvNoise.height = Math.ceil(r.h / 4);
+  // 노이즈 캔버스: 1/4 해상도 (거친 스노우 느낌 + 가벼움)
+  fx.width = Math.ceil(r.w / 4);
+  fx.height = Math.ceil(r.h / 4);
 
   // 다이얼 손잡이
   const d = scene.dial;
@@ -313,9 +337,10 @@ function setScene(key) {
   });
 
   // 빛 링: 다이얼 중심 기준
+  const c = dialCenter();
   Object.assign(dialRing.style, {
-    left: px(d.cx - TV.ringSize / 2),
-    top: px(d.cy - TV.ringSize / 2),
+    left: px(c.x - TV.ringSize / 2),
+    top: px(c.y - TV.ringSize / 2),
     width: px(TV.ringSize),
     height: px(TV.ringSize),
   });
@@ -323,6 +348,17 @@ function setScene(key) {
 
 function sceneKeyForView() {
   return viewW / viewH < 1 ? 'mobile' : 'pc';
+}
+
+// 배율에 따라 화면 px 기준으로 보여야 하는 것들 (링 선·글로우, 스캔라인)
+function updateScaleStyles() {
+  const k = 1 / (applied.s || 1); // 화면 1px = 이미지 k px
+  ringPulse.style.borderColor = TV.ringColor;
+  ringPulse.style.borderWidth = px(TV.ringBorder * k);
+  ringPulse.style.boxShadow =
+    `0 0 ${16 * k}px ${4 * k}px ${TV.ringGlow},` +
+    `inset 0 0 ${12 * k}px rgba(255, 200, 140, 0.4)`;
+  crtOverlay.style.setProperty('--px', px(k));
 }
 
 // ---------------------------------------------------------
@@ -342,7 +378,7 @@ function setState(next) {
 function zoomIn() {
   if (state !== 'overview') return; // 애니메이션 중 중복 클릭 방지
   setState('zooming');
-  resetPower(); // 다시 확대하면 항상 off 로 시작
+  resetTv(); // 다시 확대하면 항상 꺼진 상태로 시작
   cursor.classList.remove('is-hover');
   tvGlare.classList.remove('is-bright');
 
@@ -354,20 +390,32 @@ function zoomIn() {
   animateCamera(compose('zoomed'), duration, () => {
     setState('zoomed');
     body.classList.add('ui-zoomed');
+    updateScaleStyles();
     startHint();
   });
 }
 
-// BACK / ESC / 화면 바깥: 켜져 있으면 빠르게 끈 뒤 줌아웃
+// BACK / ESC / TV 바깥: 재생 중이면 즉시 정지 → 빠른 꺼짐 → 줌아웃
 function goBack() {
-  if (state !== 'zoomed') return;
-  if (power === 'turningOn' || power === 'turningOff') return; // 연출 중
+  if (state !== 'zoomed' || power === 'stopping') return;
   stopHint();
-  if (power === 'on') {
-    powerOff(true).then(zoomOut);
-  } else {
+
+  if (power === 'off') {
     zoomOut();
+    return;
   }
+
+  // 진행 중인 켜기/끄기 타임라인 중단, 영상·소리 즉시 정지
+  if (powerTl) powerTl.kill();
+  stopAds();
+  stopStatic();
+  stopFx();
+  power = 'stopping';
+
+  crtOff(TV.time.quickOff).then(() => {
+    resetTv();
+    zoomOut();
+  });
 }
 
 function zoomOut() {
@@ -386,22 +434,13 @@ function zoomOut() {
 // 켜기 유도: 다이얼 빛 링 + "TURN ON" 라벨
 // ---------------------------------------------------------
 
-// 링 선·글로우를 현재 배율로 보정 (화면에서 항상 같은 굵기로 보이게)
-function updateRingStyle() {
-  const k = 1 / (applied.s || 1);
-  ringPulse.style.borderWidth = px(TV.ringBorder * k);
-  ringPulse.style.boxShadow =
-    `0 0 ${16 * k}px ${4 * k}px rgba(255, 168, 96, 0.56),` +
-    `inset 0 0 ${12 * k}px rgba(255, 200, 140, 0.4)`;
-}
-
 function startHint(delay = TV.time.hintDelay) {
   stopHint(0);
   if (state !== 'zoomed' || power !== 'off') return;
 
   hint.delay = gsap.delayedCall(delay, () => {
     hint.visible = true;
-    updateRingStyle();
+    updateScaleStyles();
     gsap.to([dialRing, dialLabel], { autoAlpha: 1, duration: TV.time.hintFade });
 
     // 숨쉬기: scale 0.9 ↔ 1.1, opacity 0.4 ↔ 1
@@ -426,16 +465,11 @@ function startHint(delay = TV.time.hintDelay) {
   });
 }
 
-// 예약된 유도만 취소 (보이는 링은 그대로)
-function cancelHintTimers() {
+// 유도 숨김
+function stopHint(fade = TV.time.ringOut) {
   if (hint.delay) hint.delay.kill();
   if (hint.idle) hint.idle.kill();
   hint.delay = hint.idle = null;
-}
-
-// 유도 숨김
-function stopHint(fade = TV.time.ringOut) {
-  cancelHintTimers();
   hint.visible = false;
   dialLabel.classList.remove('is-urgent');
   const pulse = hint.pulse;
@@ -448,10 +482,10 @@ function stopHint(fade = TV.time.ringOut) {
 }
 
 // ---------------------------------------------------------
-// 효과음 (Web Audio)
+// 소리 (Web Audio 효과음) — 음소거 토글이 모두에 적용
 // ---------------------------------------------------------
 
-// 사용자 제스처 안에서 생성/resume (모바일 자동재생 제한)
+// 사용자 클릭 안에서 생성/resume (모바일 자동재생 제한)
 function ensureAudio() {
   if (!audioCtx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -461,13 +495,13 @@ function ensureAudio() {
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
 
-function canPlay() {
-  return audioCtx && !btnMute.classList.contains('is-muted');
+function canPlaySfx() {
+  return audioCtx && !isMuted();
 }
 
 // "딸깍": 짧은 사각파
 function playClick() {
-  if (!canPlay()) return;
+  if (!canPlaySfx()) return;
   const { freq, duration, volume } = SOUND.click;
   const t = audioCtx.currentTime;
   const osc = audioCtx.createOscillator();
@@ -481,124 +515,271 @@ function playClick() {
   osc.stop(t + duration);
 }
 
-// 화이트노이즈 "지직"
-function playNoise() {
-  if (!canPlay()) return;
-  const { duration, volume } = SOUND.noise;
+// "지지직": 화이트노이즈 + 밴드패스 필터
+function playStatic(duration) {
+  stopStatic();
+  if (!canPlaySfx()) return;
+  const { volume, freq, q } = SOUND.static;
   const t = audioCtx.currentTime;
   const len = Math.ceil(audioCtx.sampleRate * duration);
   const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
   const src = audioCtx.createBufferSource();
+  const filter = audioCtx.createBiquadFilter();
   const gain = audioCtx.createGain();
   src.buffer = buffer;
+  filter.type = 'bandpass';
+  filter.frequency.value = freq;
+  filter.Q.value = q;
   gain.gain.setValueAtTime(volume, t);
+  gain.gain.setValueAtTime(volume, t + duration * 0.7);
   gain.gain.linearRampToValueAtTime(0, t + duration);
-  src.connect(gain).connect(audioCtx.destination);
+  src.connect(filter).connect(gain).connect(audioCtx.destination);
   src.start(t);
+  src.onended = () => { if (staticSound === src) staticSound = null; };
+  staticSound = src;
+}
+
+function stopStatic() {
+  if (staticSound) {
+    try { staticSound.stop(); } catch (e) { /* 이미 끝남 */ }
+    staticSound = null;
+  }
 }
 
 // ---------------------------------------------------------
-// TV 켜기 / 끄기
+// 광고 영상
 // ---------------------------------------------------------
 
-// 즉시 off 상태로 되돌림
-function resetPower() {
+// 클릭 순간 재생 준비: 사용자 제스처 안에서 play() 를 한 번 불러둬야
+// 나중에 (타임라인 안에서) 소리와 함께 재생할 수 있음 (iOS 등 자동재생 제한)
+function primeAds() {
+  videos.forEach((v) => {
+    v.muted = true;
+    const p = v.play();
+    if (p && p.catch) p.catch(() => { /* 바로 멈추므로 AbortError 는 무시 */ });
+    v.pause();
+  });
+}
+
+function stopAds() {
+  currentAd = -1;
+  videos.forEach((v) => {
+    v.onended = null;
+    v.onplaying = null;
+    v.pause();
+    v.muted = true;
+    try { v.currentTime = 0; } catch (e) { /* 아직 로드 전 */ }
+    v.classList.remove('is-front');
+  });
+}
+
+// i 번째 광고 재생. 첫 프레임이 나오면 onStarted 호출
+function playAd(i, onStarted) {
+  const v = videos[i];
+  currentAd = i;
+  v.muted = isMuted();
+  v.currentTime = 0;
+
+  // 영상이 늦게 뜨면(느린 회선) 노이즈를 유지하다가, 너무 늦으면 그냥 걷어냄
+  let started = false;
+  const fallback = gsap.delayedCall(TV.time.adStartTimeout, () => {
+    if (!started && onStarted && currentAd === i) { started = true; onStarted(); }
+  });
+
+  v.onplaying = () => {
+    v.onplaying = null;
+    fallback.kill();
+    // 화면에 나온 뒤에 이전 영상을 숨김 → 끊김 없이 전환
+    v.classList.add('is-front');
+    videos.forEach((o, k) => { if (k !== i) o.classList.remove('is-front'); });
+    if (!started && onStarted) { started = true; onStarted(); }
+  };
+
+  v.onended = () => {
+    v.onended = null;
+    if (power !== 'playing') return;
+    if (i + 1 < videos.length) {
+      playAd(i + 1);           // 다음 광고 바로 이어서
+    } else {
+      endSequence();           // 마지막 광고 끝 → 지지직 → 꺼짐
+    }
+  };
+
+  const p = v.play();
+  if (p && p.catch) {
+    p.catch(() => {
+      // 소리 있는 재생이 막히면 음소거로라도 재생
+      v.muted = true;
+      v.play().catch(() => {});
+    });
+  }
+}
+
+// ---------------------------------------------------------
+// TV 화면 노이즈 (#fx): 흑백 스노우 + 가로 띠 밀림
+// ---------------------------------------------------------
+
+function startFx(cfg) {
+  fxState.active = true;
+  fxState.strength = cfg.strength;
+  fxState.bandCount = cfg.bands;
+  gsap.killTweensOf(fx);
+  gsap.set(fx, { opacity: 1 });
+}
+
+function stopFx() {
+  fxState.active = false;
+  gsap.killTweensOf(fx);
+  gsap.set(fx, { opacity: 0 });
+}
+
+// 노이즈가 걷힘
+function fadeFx(duration) {
+  gsap.to(fx, {
+    opacity: 0,
+    duration,
+    ease: 'power1.in',
+    onComplete: () => { fxState.active = false; },
+  });
+}
+
+// 매 프레임 랜덤 스노우
+function drawFx() {
+  const { width: w, height: h } = fx;
+  const img = fxCtx.createImageData(w, h);
+  const p = img.data;
+  const k = fxState.strength;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = (Math.random() * 255 * k) | 0;
+    p[i] = p[i + 1] = p[i + 2] = v;
+    p[i + 3] = 255;
+  }
+  fxCtx.putImageData(img, 0, 0);
+
+  // 가로 띠: 밝게 번진 줄이 좌우로 밀린 모양
+  const [minB, maxB] = fxState.bandCount;
+  const n = randInt(minB, maxB);
+  for (let b = 0; b < n; b++) {
+    const bh = randInt(1, 6);
+    const by = randInt(0, h - bh);
+    const shift = randInt(-w / 8, w / 8);
+    fxCtx.drawImage(fx, 0, by, w, bh, shift, by, w, bh);
+    fxCtx.fillStyle = `rgba(255, 255, 255, ${0.12 + Math.random() * 0.24 * k})`;
+    fxCtx.fillRect(0, by, w, bh);
+  }
+}
+
+// ---------------------------------------------------------
+// TV 켜기 → 광고 → 꺼짐
+// ---------------------------------------------------------
+
+// 즉시 꺼진 상태로 되돌림
+function resetTv() {
+  if (powerTl) powerTl.kill();
+  powerTl = null;
   power = 'off';
   body.classList.remove('tv-on');
-  tvNoiseActive = false;
+  stopAds();
+  stopStatic();
+  stopFx();
   gsap.set(dialKnob, { rotation: 0 });
-  gsap.set(tvCrt, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
-  gsap.set([tvScreen, tvNoise, tvBeam], { autoAlpha: 0 });
+  gsap.set(tvScreen, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
+  gsap.set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
 }
 
 function powerOn() {
-  if (state !== 'zoomed' || power !== 'off') return;
-  power = 'turningOn';
+  if (state !== 'zoomed' || power !== 'off') return; // 재생 중엔 무시
+  power = 'starting';
+  body.classList.add('tv-on');
+
+  // ※ 이 클릭 안에서: 오디오 생성/resume + 광고 재생 준비
   ensureAudio();
-  cancelHintTimers();
+  primeAds();
+
   const T = TV.time;
+  const N = TV.noise.start;
+  const tl = gsap.timeline();
+  powerTl = tl;
 
-  const tl = gsap.timeline({
-    onComplete: () => {
-      power = 'on';
-      body.classList.add('tv-on');
-    },
-  });
-
-  // 1) 다이얼 0° → 90° + 딸깍
+  // 1) 다이얼 0° → 90° + 딸깍, 링·라벨 사라짐
   tl.to(dialKnob, { rotation: TV.dialOnAngle, duration: T.dialTurn, ease: 'back.out(2)' }, 0)
-    .call(playClick, null, 0);
+    .call(playClick, null, 0)
+    .call(() => stopHint(T.ringOut), null, 0);
 
-  // 2) 빛 링과 라벨 사라짐
-  tl.call(() => stopHint(T.ringOut), null, T.dialTurn);
-
-  // 3) CRT 전원 켜짐
-  //    흰 가로줄 폭 0 → 100%
-  tl.set(tvCrt, { autoAlpha: 1, scaleX: 1, scaleY: 1 }, T.dialTurn)
-    .set(tvBeam, { autoAlpha: 1, scaleX: 0, scaleY: TV.beamScaleY })
+  // 2) CRT 켜짐: 흰 가로줄 폭 0 → 100% → 위아래로 펼쳐지며 번쩍
+  tl.set(tvScreen, { autoAlpha: 1, scaleX: 1, scaleY: 1 }, T.dialTurn)
+    .set(tvBeam, { autoAlpha: 1, scaleX: 0, scaleY: TV.beamScaleY }, T.dialTurn)
     .to(tvBeam, { scaleX: 1, duration: T.lineGrow, ease: 'power2.out' })
-    //  위아래로 펼쳐지며 화면 가득, 밝게 번쩍
-    .to(tvBeam, { scaleY: 1, duration: T.lineOpen, ease: 'power2.in' })
-    //  노이즈 지직거림 (아래엔 placeholder 를 미리 깔아둠)
-    .addLabel('noise')
-    .set([tvScreen, tvNoise], { autoAlpha: 1 }, 'noise')
-    .call(() => { tvNoiseActive = true; playNoise(); }, null, 'noise')
-    .to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'noise')
-    //  노이즈가 걷히면서 placeholder 등장
-    .to(tvNoise, { autoAlpha: 0, duration: T.noise * 0.4, ease: 'power1.in' }, `noise+=${T.noise * 0.6}`)
-    .call(() => { tvNoiseActive = false; });
+    .to(tvBeam, { scaleY: 1, duration: T.lineOpen, ease: 'power2.in' });
+
+  // 3) 지지직: 스노우 노이즈 + 띠 + 소리
+  tl.addLabel('static')
+    .call(() => { startFx(N); playStatic(N.duration); }, null, 'static')
+    .to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'static');
+
+  // 4) 노이즈가 걷히며 ad1 재생
+  tl.call(() => {
+    power = 'playing';
+    playAd(0, () => fadeFx(T.noiseFade));
+  }, null, `static+=${N.duration}`);
 }
 
-// quick: 돌아가기 전 빠른 끄기. 끝나면 resolve
-function powerOff(quick = false) {
+// 5) → 6) 마지막 광고가 끝나면: 강한 지지직 → 꺼짐 → 유도 다시
+function endSequence() {
+  power = 'ending';
+  const N = TV.noise.end;
+  const tl = gsap.timeline();
+  powerTl = tl;
+
+  tl.call(() => { startFx(N); playStatic(N.duration); })
+    .call(() => {
+      stopAds();
+      crtOff().then(() => {
+        resetTv();
+        startHint(TV.time.hintRestart); // 8) 1초 뒤 유도 다시 (반복 가능)
+      });
+    }, null, N.duration);
+}
+
+// 7) CRT 꺼짐: 가로줄로 납작 → 가운데 점 → 사라짐, 다이얼 원위치
+//    total 을 주면 그 시간에 맞춰 빠르게
+function crtOff(total) {
   return new Promise((resolve) => {
-    if (power !== 'on') { resolve(); return; }
-    power = 'turningOff';
-    ensureAudio();
-    body.classList.remove('tv-on');
     const T = TV.time;
+    stopStatic();
+    playClick();
 
-    const tl = gsap.timeline({
-      onComplete: () => {
-        resetPower();
-        if (!quick) startHint();
-        resolve();
-      },
-    });
+    const tl = gsap.timeline({ onComplete: resolve });
+    powerTl = tl;
 
-    // 다이얼 90° → 0° + 딸깍
-    tl.to(dialKnob, { rotation: 0, duration: T.dialTurn, ease: 'back.out(2)' }, 0)
-      .call(playClick, null, 0)
-      // 가로줄로 납작해지며 하얗게
-      .set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 }, 0)
-      .to(tvCrt, { scaleY: TV.beamScaleY, duration: T.offFlatten, ease: 'power2.in' }, 0)
+    tl.set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 }, 0)
+      // 납작해지며 하얗게
+      .to(tvScreen, { scaleY: TV.beamScaleY, duration: T.offFlatten, ease: 'power2.in' }, 0)
       .to(tvBeam, { autoAlpha: 1, duration: T.offFlatten, ease: 'power2.in' }, 0)
-      // 가운데 작은 점으로 줄어들며 사라짐
-      .to(tvCrt, { scaleX: 0, duration: T.offShrink, ease: 'power2.in' }, T.offFlatten);
+      // 가운데 점으로 줄어듦
+      .to(tvScreen, { scaleX: 0, duration: T.offShrink, ease: 'power2.in' }, T.offFlatten)
+      .set(tvScreen, { autoAlpha: 0 })
+      // 다이얼 90° → 0°
+      .to(dialKnob, { rotation: 0, duration: T.dialTurn, ease: 'back.out(2)' }, 0);
 
-    if (quick) tl.timeScale(tl.duration() / T.quickOff);
+    if (total) tl.timeScale(tl.duration() / total);
   });
-}
-
-function togglePower() {
-  if (power === 'off') powerOn();
-  else if (power === 'on') powerOff();
 }
 
 // ---------------------------------------------------------
-// 글리치 (0.4초): 흑백 노이즈 + 가로 띠 밀림
+// 줌인 순간 글리치 (0.4초): 전체 화면 흑백 노이즈 + 가로 띠 밀림
 // ---------------------------------------------------------
 
 function glitch() {
   const d = DURATION.glitch;
 
-  // 노이즈 캔버스: 1/4 해상도로 그려 확대 (가볍고 거친 느낌)
   noiseCanvas.width = Math.ceil(viewW / 4);
   noiseCanvas.height = Math.ceil(viewH / 4);
-  noiseActive = true;
-  gsap.timeline({ onComplete: () => { noiseActive = false; } })
+  glitchActive = true;
+  gsap.timeline({ onComplete: () => { glitchActive = false; } })
     .fromTo(noiseCanvas, { opacity: 0 }, { opacity: 0.6, duration: d * 0.3, ease: 'none' })
     .to(noiseCanvas, { opacity: 0, duration: d * 0.7, ease: 'power1.in' });
 
@@ -626,18 +807,17 @@ function glitch() {
   gsap.delayedCall(d + 0.05, () => { bandsEl.innerHTML = ''; });
 }
 
-// 흑백 노이즈 한 프레임 그리기
-function drawNoise(canvas) {
-  const ctx = canvas.getContext('2d');
-  const { width: w, height: h } = canvas;
-  const data = ctx.createImageData(w, h);
-  const p = data.data;
+function drawGlitchNoise() {
+  const ctx = noiseCanvas.getContext('2d');
+  const { width: w, height: h } = noiseCanvas;
+  const img = ctx.createImageData(w, h);
+  const p = img.data;
   for (let i = 0; i < p.length; i += 4) {
     const v = (Math.random() * 255) | 0;
     p[i] = p[i + 1] = p[i + 2] = v;
     p[i + 3] = 255;
   }
-  ctx.putImageData(data, 0, 0);
+  ctx.putImageData(img, 0, 0);
 }
 
 // 띠 배경을 현재 카메라 위치와 맞춤 (밀리기 전엔 원래 장면과 똑같이 보이도록)
@@ -676,13 +856,12 @@ function tick(time) {
   applied.ty = pos.ty;
   stage.style.transform = `translate3d(${pos.tx}px, ${pos.ty}px, 0) scale(${s})`;
 
-  // "TURN ON" 라벨: 링의 왼쪽 아래(225°)를 화면 좌표로 따라감
+  // "TURN ON" 라벨: 링 바로 아래 가운데를 화면 좌표로 따라감 (항상 12px)
   if (hint.visible) {
-    const d = scene.dial;
-    const r = (TV.ringSize / 2) * 0.72;
-    const lx = pos.tx + (d.cx - r) * s - 4;
-    const ly = pos.ty + (d.cy + r) * s + 4;
-    dialLabel.style.transform = `translate3d(${lx}px, ${ly}px, 0) translateX(-100%)`;
+    const c = dialCenter();
+    const lx = pos.tx + c.x * s;
+    const ly = pos.ty + (c.y + TV.ringSize / 2) * s + TV.labelGap;
+    dialLabel.style.transform = `translate3d(${lx}px, ${ly}px, 0) translateX(-50%)`;
   }
 
   // PC 커서
@@ -690,23 +869,22 @@ function tick(time) {
     cursor.style.transform = `translate3d(${mouse.x}px, ${mouse.y}px, 0)`;
     const p = toImage(mouse.x, mouse.y);
     const tvHover = state === 'overview' && mouse.inside && inRect(p, scene.tv);
-    const dialHover = state === 'zoomed' && mouse.inside
-      && (power === 'off' || power === 'on') && inDial(p);
+    const dialHover = state === 'zoomed' && power === 'off' && mouse.inside && inDial(p);
     cursor.classList.toggle('is-hover', tvHover);
     cursor.classList.toggle('is-dial', dialHover);
     tvGlare.classList.toggle('is-bright', tvHover);
   }
 
   // 노이즈
-  if (noiseActive) drawNoise(noiseCanvas);
-  if (tvNoiseActive) drawNoise(tvNoise);
+  if (glitchActive) drawGlitchNoise();
+  if (fxState.active) drawFx();
   updateBands();
 
   requestAnimationFrame(tick);
 }
 
 // ---------------------------------------------------------
-// 입력: 클릭/탭, 키보드, 버튼
+// 입력: click(=tap) 만 사용
 // ---------------------------------------------------------
 
 viewport.addEventListener('click', (e) => {
@@ -717,16 +895,12 @@ viewport.addEventListener('click', (e) => {
     return;
   }
   if (state !== 'zoomed') return;
-  if (power === 'turningOn' || power === 'turningOff') return; // 연출 중 중복 클릭 방지
 
-  if (inDial(p)) {
-    // 다이얼: 켜기/끄기
-    togglePower();
-  } else if (inRect(p, scene.screen)) {
-    // 화면을 눌러도 켜짐 (다이얼 못 찾는 사람용)
+  if (inDial(p) || inRect(p, scene.screen)) {
+    // 다이얼 또는 화면 → 켜기 (재생 중이면 무시)
     if (power === 'off') powerOn();
   } else {
-    // TV 화면 바깥 → 돌아가기
+    // TV 바깥 → 돌아가기
     goBack();
   }
 });
@@ -736,12 +910,15 @@ btnBack.addEventListener('click', (e) => {
   goBack();
 });
 
+// 음소거 토글: 광고 소리 + 효과음
 btnMute.addEventListener('click', (e) => {
   e.stopPropagation();
   const muted = btnMute.classList.toggle('is-muted');
   btnMute.setAttribute('aria-pressed', String(muted));
   btnMute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-  if (!muted) ensureAudio();
+  if (currentAd >= 0) videos[currentAd].muted = muted;
+  if (muted) stopStatic();
+  else ensureAudio();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -791,7 +968,7 @@ function enableGyro() {
   const DOE = window.DeviceOrientationEvent;
   if (!DOE) return; // 미지원 → 자동 흔들림 유지
   if (typeof DOE.requestPermission === 'function') {
-    // iOS: 사용자 제스처 안에서 권한 요청
+    // iOS: 사용자 제스처(click) 안에서 권한 요청
     DOE.requestPermission()
       .then((res) => {
         if (res === 'granted') window.addEventListener('deviceorientation', onOrientation);
@@ -805,8 +982,8 @@ function enableGyro() {
 
 if (IS_TOUCH) {
   body.classList.add('is-touch');
-  // 첫 터치 때 권한 요청 (iOS 는 touchend 제스처 필요)
-  window.addEventListener('touchend', enableGyro, { once: true });
+  // 첫 탭 때 자이로 권한 요청
+  window.addEventListener('click', enableGyro, { once: true, capture: true });
 
   // iOS 사파리 핀치/더블탭 확대·스크롤 방지
   document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -825,7 +1002,7 @@ function onResize() {
   const key = sceneKeyForView();
   if (key !== sceneKey) setScene(key);
 
-  // 진행 중인 애니메이션은 끝 상태로 바로 보냄
+  // 진행 중인 카메라 애니메이션은 끝 상태로 바로 보냄
   if (camTween) camTween.progress(1);
   if (parTween) { parTween.progress(1); parTween = null; }
   par.w = state === 'zoomed' ? 0 : 1;
@@ -833,7 +1010,7 @@ function onResize() {
 
   snapCamera();
   applied.s = cam.s;
-  updateRingStyle();
+  updateScaleStyles();
 }
 
 window.addEventListener('resize', onResize);
@@ -850,9 +1027,12 @@ function init() {
     lucide.createIcons({ attrs: { width: 16, height: 16, 'stroke-width': 1.5 } });
   }
 
+  // 광고 영상 소스 (미리 받아두기: preload="auto")
+  videos.forEach((v, i) => { v.src = ADS[i]; });
+
   measure();
   setScene(sceneKeyForView());
-  resetPower(); // 처음엔 off
+  resetTv(); // 처음엔 꺼짐
   snapCamera();
   requestAnimationFrame(tick);
 

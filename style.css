@@ -115,50 +115,60 @@ body.is-touch.state-overview #tv-glare {
   50%      { opacity: 1; }
 }
 
-/* CRT 전원 연출 레이어: 켜질 때 펼쳐지고 꺼질 때 납작해짐 */
-#tv-crt {
+/* 켜진 TV 화면: 켜질 때 펼쳐지고 꺼질 때 납작해짐
+   처음엔 opacity 0 → 원본 이미지의 검은 유리가 보임 */
+#tv-screen {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  border-radius: inherit;       /* 4% (JS 상수) */
+  background: #000;
   transform-origin: 50% 50%;
-  visibility: hidden;           /* off: 원본 이미지의 검은 유리가 보임 */
+  opacity: 0;
+  visibility: hidden;
 }
 
-#tv-crt > * {
+#tv-screen > * {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
-/* placeholder 화면 (다음 단계에서 광고 영상으로 교체될 자리) */
-#tv-screen {
+/* 광고 영상: 화면을 꽉 채움 */
+.ad {
+  object-fit: cover;
   visibility: hidden;
+}
+
+.ad.is-front {
+  visibility: visible;
+}
+
+/* 지지직 노이즈 캔버스 */
+#fx {
+  object-fit: cover;
+  image-rendering: pixelated;
+  opacity: 0;
+}
+
+/* CRT 오버레이 (CSS 만)
+   스캔라인: 화면 기준 2px 간격 (--px = 이미지 픽셀 1개가 화면 1px 이 되는 값, JS 가 지정)
+   가장자리 어둡게: radial-gradient */
+.crt-overlay {
+  --px: 1px;
+  pointer-events: none;
   background:
+    radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0) 56%,
+      rgba(0, 0, 0, 0.48) 100%
+    ),
     repeating-linear-gradient(
       to bottom,
-      transparent 0 92px,
-      rgba(255, 255, 255, 0.08) 92px 96px
-    ),
-    linear-gradient(to bottom, #2a4f7a 0%, #8ccaf0 100%);
-  font-family: "VT323", "Courier New", monospace;
-  color: #fff;
-  line-height: 1;
-  letter-spacing: 0;
-  text-shadow: 0 0 8px rgba(255, 255, 255, 0.48);
-  /* font-size / padding 은 JS 가 화면 높이 기준으로 지정 */
-}
-
-.vhs {
-  position: absolute;
-}
-
-.vhs-tl { left: var(--vhs-pad); top: var(--vhs-pad); }
-.vhs-tr { right: var(--vhs-pad); top: var(--vhs-pad); }
-.vhs-bl { left: var(--vhs-pad); bottom: var(--vhs-pad); }
-
-#tv-noise {
-  visibility: hidden;
-  image-rendering: pixelated;
+      rgba(0, 0, 0, 0.18) 0 var(--px),
+      rgba(0, 0, 0, 0) var(--px) calc(var(--px) * 2)
+    );
 }
 
 /* 흰색 가로줄 → 화면 가득 번쩍 */
