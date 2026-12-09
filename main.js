@@ -27,17 +27,28 @@ const SCENES = {
 
 // 광고 영상 (광고 1+2 합본 14초, 소리 포함)
 const AD_VIDEO = 'assets/ads12.mp4';
-// 영상 기본 질감 (style.css 의 .ad filter 와 같은 값) — 튜닝 필터를 이 뒤에 덧붙임
-const AD_TEXTURE = 'blur(0.4px) contrast(0.9) saturate(1.08) brightness(0.94)';
-// 광고 사이 글리치 (영상 안 광고 1 → 2 넘어가는 순간)
+// 광고 1 → 2 사이 글리치 (VHS 글리치 재사용)
 const AD_GLITCH = {
   at: 6.0,                  // 영상 안에서 글리치 시점(초)
   duration: 0.15,           // 글리치 길이(초)
-  noiseOpacity: 0.5,        // 스노우 노이즈 opacity
-  bands: [3, 4],            // 가로 띠 개수
-  shift: [8, 24],           // 띠가 좌우로 밀리는 거리 (화면 px)
-  strength: 1,
-  brightness: 1.3,          // 화면 번쩍 밝기 → 1
+  k: 0.6,                   // 강도
+};
+
+// VHS 트래킹 글리치 (켜짐 · 광고 사이 · 잠식 끝 공용) — 크기는 화면 px, 강도 k(0 ~ 1)에 비례
+const VHS = {
+  bandHeight: [8, 48],      // 가로 띠 높이
+  bandShift: 40,            // 띠 좌우 이동 최대 (±40k)
+  bandEvery: 0.06,          // 띠 배치 다시 뽑는 간격(초)
+  rgbShift: 6,              // 빨강 ← 6k, 파랑 → 6k
+  lines: [3, 6],            // 흰 트래킹 선 개수
+  lineThick: [1, 3],        // 선 두께
+  lineAlpha: [0.5, 0.9],    // 선 opacity
+  lineSpeed: 2.5,           // 선이 흐르는 속도 (초당 화면 높이의 몇 배)
+  noise: 0.35,              // 흑백 노이즈 opacity (0.35k)
+  noiseSize: [160, 120],    // 노이즈 원본 해상도 (늘려서 덮음)
+  saturate: 0.6,            // 채도 1 - 0.6k
+  bright: [0.9, 1.15],      // 밝기 깜빡임 범위
+  maxDpr: 2,                // 캔버스 해상도 = 표시 크기 × devicePixelRatio(최대 2)
 };
 
 // 구도 비율
@@ -82,17 +93,14 @@ const TV = {
   noise: {
     end:   { duration: 1.2, bands: [4, 7], strength: 1 },    // 광고 끝 지지직 (더 강하게)
   },
-  // 켜질 때 "채널 잡는" 짧은 노이즈: 광고를 바로 재생하고 그 위에 겹쳐 사라짐
-  tune: {
-    duration: 1.0,          // 전체 길이 (이 시간 동안 점점 사라짐)
-    strong: 0.3,            // 0 ~ 0.3초: 가장 강한 구간
-    filter: { gray: 0.8, bright: 1.2, contrast: 0.8 }, // 영상 흑백·밝게·대비 낮게 → 원래대로
-    roll: -12,              // 세로 롤링: translateY 0 → -12% → 0
-    rollPeriod: 0.3,        // 롤링 1회 시간
-    noiseOpacity: 0.6,      // 스노우 노이즈 opacity → 0
-    bands: [1, 3],
-    strength: 0.8,
-    sound: { duration: 0.3, volume: 0.12 }, // 짧은 지지직 소리
+  // 다이얼로 켜짐: 광고 바로 재생 + VHS 글리치 k 1 → 0 (엉킨 화면이 또렷해짐)
+  on: {
+    duration: 1.0,
+    from: 1,
+    to: 0,
+    ease: 'power2.out',
+    sound: { duration: 0.6, freq: 1500, volume: 0.12 }, // 지지직 0.12 → 0
+    adFade: 0.8,            // 광고 소리 0 → 1
   },
   time: {
     hintDelay: 0.6,       // 확대 끝나고 유도 시작까지
@@ -102,13 +110,9 @@ const TV = {
     hintFade: 0.3,        // 링/라벨 나타남
     ringOut: 0.2,         // 링/라벨 사라짐
     dialTurn: 0.25,       // 다이얼 회전
-    lineGrow: 0.15,       // 흰 가로줄 폭 0 → 100%
-    lineOpen: 0.25,       // 가로줄 위아래로 펼침
-    noiseFade: 0.3,       // 노이즈 걷힘
     offFlatten: 0.2,      // 꺼짐: 납작해짐
     offShrink: 0.15,      // 꺼짐: 점으로 줄어듦
     quickOff: 0.3,        // 돌아가기 전 빠른 꺼짐 총 시간
-    adStartTimeout: 4,    // 광고가 이 시간 안에 안 뜨면 노이즈를 걷어냄
   },
 };
 
@@ -162,7 +166,14 @@ const ENDING = {
   burstFlash: 0.1,                         // 하얗게 번쩍
   burstColor: 'rgba(255, 255, 255, 0.7)',
   burstGlow: 0.1,                          // 터진 뒤 방 빛 opacity
-  endStatic: { duration: 1, volume: 0.25, bands: [4, 7], strength: 1 }, // 영상 끝 지지직
+  // 영상 끝 → BUY MORE?: 마지막 프레임 위 VHS 글리치 k 0 → 1 (무너짐) → 최대치 유지 → 탁!
+  endGlitch: {
+    rise: 1.0,              // k 0 → 1
+    ease: 'power2.in',
+    hold: 0.2,              // k = 1 유지
+    lineMul: 2,             // 유지 구간 흰 트래킹 선 2배
+    sound: { freq: 1500, volume: 0.2 }, // 지지직 0 → 0.2
+  },
   lightsOn: 0.05,                          // "탁!" 방 조명 원복 시간
   questionGlow: 'rgba(255, 170, 220, 0.3)',// BUY MORE? 파스텔 핑크 (살짝 낮춤)
   questionFlash: { peak: 0.8, in: 0.08, out: 0.25 }, // "탁" 흰 번쩍 0 → 0.8 → 0
@@ -284,6 +295,18 @@ const hint = { delay: null, idle: null, pulse: null, visible: false };
 
 // TV 화면 노이즈 (#fx)
 const fxState = { active: false, strength: 1, bands: [] };
+let fxLow = { w: 0, h: 0 };   // 스노우 노이즈용 저해상도 크기
+
+// VHS 글리치 상태
+const vhs = {
+  active: false, source: null, k: 0, d: 1, tween: null,
+  bands: [], bandAt: -1, lines: [], lineBase: 3, lineMul: 1, last: 0, bright: 1,
+  runs: 0, // 실행 횟수 (확인용)
+};
+// VHS 작업용 캔버스: 원본 프레임 + R/G/B 채널 + 노이즈
+const vhsBase = document.createElement('canvas');
+const vhsCh = [0, 1, 2].map(() => document.createElement('canvas'));
+const vhsNoise = document.createElement('canvas');
 
 // 재생 관련
 let powerTl = null;           // 현재 진행 중인 TV 타임라인
@@ -476,8 +499,11 @@ function setScene(key) {
   });
 
   // 노이즈 캔버스: 1/4 해상도 (거친 스노우 느낌 + 가벼움)
-  fx.width = Math.ceil(r.w / 4);
-  fx.height = Math.ceil(r.h / 4);
+  fxLow = { w: Math.ceil(r.w / 4), h: Math.ceil(r.h / 4) };
+  if (!vhs.active) {
+    fx.width = fxLow.w;
+    fx.height = fxLow.h;
+  }
 
   // 다이얼 손잡이
   const d = scene.dial;
@@ -796,6 +822,31 @@ function playStatic(duration, volume = SOUND.static.volume) {
   staticSound = src;
 }
 
+// 지지직 (볼륨 from → to 로 선형 변화) — 밴드패스 주파수 지정
+function playNoise(duration, freq, from, to) {
+  stopStatic();
+  if (!canPlaySfx()) return;
+  const t = audioCtx.currentTime;
+  const len = Math.ceil(audioCtx.sampleRate * duration);
+  const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+  const src = audioCtx.createBufferSource();
+  const filter = audioCtx.createBiquadFilter();
+  const gain = audioCtx.createGain();
+  src.buffer = buffer;
+  filter.type = 'bandpass';
+  filter.frequency.value = freq;
+  filter.Q.value = SOUND.static.q;
+  gain.gain.setValueAtTime(from, t);
+  gain.gain.linearRampToValueAtTime(to, t + duration);
+  src.connect(filter).connect(gain).connect(audioCtx.destination);
+  src.start(t);
+  src.onended = () => { if (staticSound === src) staticSound = null; };
+  staticSound = src;
+}
+
 function stopStatic() {
   if (staticSound) {
     try { staticSound.stop(); } catch (e) { /* 이미 끝남 */ }
@@ -807,15 +858,6 @@ function stopStatic() {
 // 광고 영상
 // ---------------------------------------------------------
 
-// 다이얼 클릭 안에서 소리 켠 채 play() 를 한 번 불러둠
-// → 켜짐 연출(약 1.3초) 뒤 타임라인 안에서도 소리와 함께 재생 가능 (iOS 등 자동재생 제한)
-function primeAd() {
-  adVideo.muted = isMuted();
-  const p = adVideo.play();
-  if (p && p.catch) p.catch(() => { /* 바로 멈추므로 AbortError 는 무시 */ });
-  adVideo.pause();
-}
-
 function stopAds() {
   if (activeVideo === adVideo) activeVideo = null;
   adVideo.onended = null;
@@ -823,38 +865,32 @@ function stopAds() {
   adVideo.ontimeupdate = null;
   adVideo.pause();
   adVideo.muted = true;
+  gsap.killTweensOf(adVideo);
+  adVideo.volume = 1;
   try { adVideo.currentTime = 0; } catch (e) { /* 아직 로드 전 */ }
   adVideo.classList.remove('is-front');
-  clearTune();
   adGlitchDone = false; // 나갔다 다시 들어오면 글리치도 다시
 }
 
-// 광고 재생. 첫 프레임이 나오면 onStarted 호출, 끝나면 지지직 → 정전
-function playAd(onStarted) {
+// 광고 재생 — 다이얼 클릭 이벤트 안에서 호출 (모바일 자동재생 제한)
+// 끝나면 지지직 → 정전
+function playAd() {
   const v = adVideo;
   activeVideo = v;
   adGlitchDone = false;
   v.muted = isMuted();
   v.currentTime = 0;
 
-  // 영상이 늦게 뜨면(느린 회선) 노이즈를 유지하다가, 너무 늦으면 그냥 걷어냄
-  let started = false;
-  const fallback = gsap.delayedCall(TV.time.adStartTimeout, () => {
-    if (!started && onStarted && power === 'playing') { started = true; onStarted(); }
-  });
-
   v.onplaying = () => {
     v.onplaying = null;
-    fallback.kill();
     v.classList.add('is-front');
-    if (!started && onStarted) { started = true; onStarted(); }
   };
 
-  // 6초 지점: 광고 1 → 2 사이 글리치 (한 번만)
+  // 6초 지점: 광고 1 → 2 사이 VHS 글리치 (한 번만)
   v.ontimeupdate = () => {
-    if (!adGlitchDone && power === 'playing' && v.currentTime >= AD_GLITCH.at) {
+    if (!adGlitchDone && power === 'playing' && !vhs.active && v.currentTime >= AD_GLITCH.at) {
       adGlitchDone = true;
-      adGlitch();
+      startVhs(v, { from: AD_GLITCH.k, to: AD_GLITCH.k, duration: AD_GLITCH.duration });
     }
   };
 
@@ -874,16 +910,196 @@ function playAd(onStarted) {
   }
 }
 
-// 광고 사이 글리치 (0.15초): 스노우 노이즈 0.5 + 가로 띠 밀림 + 화면 번쩍
-// 소리는 영상에 들어 있으므로 따로 안 냄
-function adGlitch() {
-  const G = AD_GLITCH;
-  startFx({ bands: G.bands, strength: G.strength, shift: G.shift });
-  gsap.set(fx, { opacity: G.noiseOpacity });
-  gsap.delayedCall(G.duration, () => { if (power === 'playing') stopFx(); });
-  gsap.fromTo(tvScreen,
-    { filter: `brightness(${G.brightness})` },
-    { filter: 'brightness(1)', duration: G.duration, ease: 'power1.out', clearProps: 'filter' });
+// ---------------------------------------------------------
+// VHS 트래킹 글리치 (#fx 캔버스에 영상/정지 화면을 매 프레임 그리며 왜곡)
+// startVhs(소스, { from, to, duration, ease, hold, holdLineMul, onDone })
+//   소스: <video> 또는 <canvas>(정지 화면)
+//   강도 k: from → to (duration, ease) → hold 동안 유지 → onDone (없으면 캔버스 숨김)
+// 캔버스는 불투명하게 덮으므로 그동안 아래 <video> 는 보이지 않음
+// ---------------------------------------------------------
+
+function startVhs(source, { from, to, duration, ease = 'none', hold = 0, holdLineMul = 1, onDone = null }) {
+  stopVhs();
+  fxState.active = false;
+
+  // 캔버스 = #tv-screen 표시 크기 × dpr(최대 2)
+  const d = Math.min(window.devicePixelRatio || 1, VHS.maxDpr);
+  const r = scene.screen;
+  const W = Math.max(1, Math.round(r.w * applied.s * d));
+  const H = Math.max(1, Math.round(r.h * applied.s * d));
+  fx.width = W;
+  fx.height = H;
+  [vhsBase, ...vhsCh].forEach((c) => { c.width = W; c.height = H; });
+  vhsNoise.width = VHS.noiseSize[0];
+  vhsNoise.height = VHS.noiseSize[1];
+
+  vhs.active = true;
+  vhs.runs++;
+  vhs.source = source;
+  vhs.d = d;
+  vhs.k = from;
+  vhs.bandAt = -1;
+  vhs.lineMul = 1;
+  vhs.lineBase = randInt(VHS.lines[0], VHS.lines[1]);
+  vhs.last = performance.now();
+  vhs.lines = [];
+  resetVhsLines();
+
+  gsap.killTweensOf(fx);
+  gsap.set(fx, { opacity: 1 });
+
+  const tl = gsap.timeline();
+  vhs.tween = tl;
+  tl.fromTo(vhs, { k: from }, { k: to, duration, ease });
+  if (hold > 0) {
+    tl.call(() => { vhs.lineMul = holdLineMul; resetVhsLines(); })
+      .to({}, { duration: hold });
+  }
+  tl.call(() => { if (onDone) onDone(); else stopVhs(); });
+}
+
+function stopVhs() {
+  if (vhs.tween) vhs.tween.kill();
+  vhs.tween = null;
+  if (!vhs.active) return;
+  vhs.active = false;
+  vhs.source = null;
+  fx.style.filter = '';
+  gsap.set(fx, { opacity: 0 });
+  // 스노우 노이즈용 저해상도로 복귀
+  fx.width = fxLow.w;
+  fx.height = fxLow.h;
+}
+
+// 흰 트래킹 선 개수 맞추기 (평소 3~6개, 유지 구간엔 2배)
+function resetVhsLines() {
+  const n = vhs.lineBase * vhs.lineMul;
+  while (vhs.lines.length < n) vhs.lines.push(newVhsLine(true));
+  vhs.lines.length = n;
+}
+
+function newVhsLine(anywhere) {
+  const H = fx.height;
+  const d = vhs.d;
+  const th = randInt(VHS.lineThick[0], VHS.lineThick[1]) * d;
+  return {
+    y: anywhere ? Math.random() * H : -th,
+    th,
+    alpha: VHS.lineAlpha[0] + Math.random() * (VHS.lineAlpha[1] - VHS.lineAlpha[0]),
+    speed: H * VHS.lineSpeed * (0.6 + Math.random() * 0.8),
+  };
+}
+
+// 화면을 8~48px 띠로 나눠 띠마다 좌우 이동량(-1 ~ 1) 뽑기 + 밝기 깜빡임
+function pickVhsBands() {
+  const H = fx.height;
+  const d = vhs.d;
+  const bands = [];
+  let y = 0;
+  while (y < H) {
+    const h = Math.min(randInt(VHS.bandHeight[0], VHS.bandHeight[1]) * d, H - y);
+    bands.push({ y, h, u: Math.random() * 2 - 1 });
+    y += h;
+  }
+  vhs.bands = bands;
+  const [b0, b1] = VHS.bright;
+  vhs.bright = b0 + Math.random() * (b1 - b0);
+}
+
+// 매 프레임
+function drawVhs(now) {
+  const W = fx.width;
+  const H = fx.height;
+  const d = vhs.d;
+  const k = clamp(vhs.k, 0, 1);
+  const dt = Math.min((now - vhs.last) / 1000, 0.1);
+  vhs.last = now;
+
+  if (vhs.bandAt < 0 || now - vhs.bandAt >= VHS.bandEvery * 1000) {
+    vhs.bandAt = now;
+    pickVhsBands();
+  }
+
+  fxCtx.globalCompositeOperation = 'source-over';
+  fxCtx.globalAlpha = 1;
+  fxCtx.fillStyle = '#000';
+  fxCtx.fillRect(0, 0, W, H);
+
+  // 1) 원본 프레임 (object-fit: cover 로 잘라서)
+  const src = vhs.source;
+  const sw = src.videoWidth || src.width;
+  const sh = src.videoHeight || src.height;
+  const ready = sw && sh && (!(src instanceof HTMLVideoElement) || src.readyState >= 2);
+  if (ready) {
+    const sc = Math.max(W / sw, H / sh);
+    const cw = W / sc;
+    const ch = H / sc;
+    const bctx = vhsBase.getContext('2d');
+    bctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, W, H);
+
+    // 2) R/G/B 채널 분리 (multiply 로 한 채널만 남김)
+    ['#f00', '#0f0', '#00f'].forEach((color, i) => {
+      const c = vhsCh[i].getContext('2d');
+      c.globalCompositeOperation = 'source-over';
+      c.drawImage(vhsBase, 0, 0);
+      c.globalCompositeOperation = 'multiply';
+      c.fillStyle = color;
+      c.fillRect(0, 0, W, H);
+    });
+
+    // 3) 띠마다 좌우로 찢고, 빨강은 왼쪽 · 파랑은 오른쪽으로 어긋나게 'lighter' 합성
+    const rgb = VHS.rgbShift * k * d;
+    const offs = [-rgb, 0, rgb];
+    fxCtx.globalCompositeOperation = 'lighter';
+    for (const b of vhs.bands) {
+      const shift = b.u * VHS.bandShift * k * d;
+      for (let i = 0; i < 3; i++) {
+        fxCtx.drawImage(vhsCh[i], 0, b.y, W, b.h, shift + offs[i], b.y, W, b.h);
+      }
+    }
+    fxCtx.globalCompositeOperation = 'source-over';
+  }
+
+  // 4) 흰 트래킹 선: 위에서 아래로 빠르게 흐름
+  fxCtx.fillStyle = '#fff';
+  for (let i = 0; i < vhs.lines.length; i++) {
+    const l = vhs.lines[i];
+    l.y += l.speed * dt;
+    if (l.y > H) vhs.lines[i] = newVhsLine(false);
+    fxCtx.globalAlpha = l.alpha * k;
+    fxCtx.fillRect(0, l.y, W, l.th);
+  }
+
+  // 5) 흑백 노이즈 (opacity 0.35k)
+  if (k > 0.01) {
+    const nctx = vhsNoise.getContext('2d');
+    const img = nctx.createImageData(vhsNoise.width, vhsNoise.height);
+    const p = img.data;
+    for (let i = 0; i < p.length; i += 4) {
+      const v = (Math.random() * 255) | 0;
+      p[i] = p[i + 1] = p[i + 2] = v;
+      p[i + 3] = 255;
+    }
+    nctx.putImageData(img, 0, 0);
+    fxCtx.imageSmoothingEnabled = false;
+    fxCtx.globalAlpha = VHS.noise * k;
+    fxCtx.drawImage(vhsNoise, 0, 0, W, H);
+    fxCtx.imageSmoothingEnabled = true;
+  }
+  fxCtx.globalAlpha = 1;
+
+  // 6) 색 바램 + 밝기 깜빡임 (CSS filter 로 가볍게)
+  const bright = 1 + (vhs.bright - 1) * k;
+  fx.style.filter = `saturate(${(1 - VHS.saturate * k).toFixed(3)}) brightness(${bright.toFixed(3)})`;
+}
+
+// 영상의 현재(마지막) 프레임을 정지 화면 캔버스로 복사
+function snapshotVideo(v) {
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth || 2;
+  c.height = v.videoHeight || 2;
+  try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); } catch (e) { /* 프레임 없음 → 검은 화면 */ }
+  return c;
 }
 
 // ---------------------------------------------------------
@@ -891,15 +1107,16 @@ function adGlitch() {
 // ---------------------------------------------------------
 
 function startFx(cfg) {
+  stopVhs();
   fxState.active = true;
   fxState.strength = cfg.strength;
   fxState.bandCount = cfg.bands;
-  fxState.shift = cfg.shift || null; // [min, max] 화면 px (없으면 기본: 폭의 1/8 이내)
   gsap.killTweensOf(fx);
   gsap.set(fx, { opacity: 1 });
 }
 
 function stopFx() {
+  stopVhs();
   fxState.active = false;
   gsap.killTweensOf(fx);
   gsap.set(fx, { opacity: 0 });
@@ -934,14 +1151,7 @@ function drawFx() {
   for (let b = 0; b < n; b++) {
     const bh = randInt(1, 6);
     const by = randInt(0, h - bh);
-    let shift;
-    if (fxState.shift) {
-      // 화면 px → 캔버스 px (캔버스는 이미지 1/4 해상도, 이미지는 배율 s 로 표시)
-      const px = randInt(fxState.shift[0], fxState.shift[1]) / (4 * applied.s);
-      shift = Math.random() < 0.5 ? -px : px;
-    } else {
-      shift = randInt(-w / 8, w / 8);
-    }
+    const shift = randInt(-w / 8, w / 8);
     fxCtx.drawImage(fx, 0, by, w, bh, shift, by, w, bh);
     fxCtx.fillStyle = `rgba(255, 255, 255, ${0.12 + Math.random() * 0.24 * k})`;
     fxCtx.fillRect(0, by, w, bh);
@@ -1006,66 +1216,33 @@ function resetTv() {
 
 function powerOn() {
   if (state !== 'zoomed' || power !== 'off') return; // 재생 중엔 무시
-  power = 'starting';
+  power = 'playing';
   body.classList.add('tv-on');
-
-  // ※ 이 클릭 안에서: 오디오 생성/resume + 광고 재생 준비
   ensureAudio();
-  primeAd();
 
   const T = TV.time;
-  const U = TV.tune;
+  const O = TV.on;
+
+  // 링·라벨 사라짐 (예약된 유도도 바로 취소)
+  stopHint(T.ringOut);
+
+  // ※ 이 클릭 안에서 바로 광고 재생 (모바일 자동재생 제한), 소리 0 → 1 페이드인
+  gsap.set(tvScreen, { autoAlpha: 1, scaleX: 1, scaleY: 1 });
+  setGlowColor(GLOW.colors.ad);
+  adVideo.volume = 0;
+  playAd();
+  gsap.to(adVideo, { volume: 1, duration: O.adFade, ease: 'none' });
+
+  // VHS 트래킹이 엉킨 화면 → 1초 동안 또렷해짐 + 지지직 0.12 → 0
+  startVhs(adVideo, { from: O.from, to: O.to, duration: O.duration, ease: O.ease });
+  playNoise(O.sound.duration, O.sound.freq, O.sound.volume, 0);
+
+  // 다이얼 0° → 90° + 딸깍, 방에 빛이 확 번짐
   const tl = gsap.timeline();
   powerTl = tl;
-
-  // 1) 다이얼 0° → 90° + 딸깍, 링·라벨 사라짐 (예약된 유도도 바로 취소)
-  stopHint(T.ringOut);
   tl.to(dialKnob, { rotation: TV.dialOnAngle, duration: T.dialTurn, ease: 'back.out(2)' }, 0)
     .call(playClick, null, 0);
-
-  // 2) CRT 켜짐: 흰 가로줄 폭 0 → 100% → 위아래로 펼쳐지며 번쩍
-  tl.set(tvScreen, { autoAlpha: 1, scaleX: 1, scaleY: 1 }, T.dialTurn)
-    .set(tvBeam, { autoAlpha: 1, scaleX: 0, scaleY: TV.beamScaleY }, T.dialTurn)
-    .to(tvBeam, { scaleX: 1, duration: T.lineGrow, ease: 'power2.out' })
-    .to(tvBeam, { scaleY: 1, duration: T.lineOpen, ease: 'power2.in' });
-
-  // 3) 펼쳐지는 순간 광고 바로 재생 + 번쩍과 함께 방에 빛이 확 번짐
-  tl.addLabel('tune')
-    .call(() => {
-      power = 'playing';
-      setGlowColor(GLOW.colors.ad);
-      playAd();
-      startFx(U);
-      // 노이즈: 0.6 유지 → 0.3초부터 사라짐 (startFx 가 fx 트윈을 지우므로 그 뒤에 만듦)
-      gsap.fromTo(fx, { opacity: U.noiseOpacity }, {
-        opacity: 0, delay: U.strong, duration: U.duration - U.strong, ease: 'power1.out',
-        onComplete: () => { fxState.active = false; },
-      });
-      playStatic(U.sound.duration, U.sound.volume);
-    }, null, 'tune');
-  addGlowFlash(tl, tl.labels.tune);
-  tl.to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'tune');
-
-  // 4) 채널 잡는 노이즈 (1.0초): 0 ~ 0.3초 강하게, 이후 점점 사라짐
-  //    영상 흑백·밝게 + 세로 롤링 + 스노우 노이즈
-  const f = { gray: U.filter.gray, bright: U.filter.bright, contrast: U.filter.contrast };
-  const applyTune = () => {
-    adVideo.style.filter = `${AD_TEXTURE} grayscale(${f.gray}) brightness(${f.bright}) contrast(${f.contrast})`;
-  };
-  tl.set(adVideo, { yPercent: 0 }, 'tune')
-    .call(applyTune, null, 'tune')
-    // 세로 롤링 0 → -12% → 0 (0.3초에 1회)
-    .to(adVideo, { yPercent: U.roll, duration: U.rollPeriod / 2, ease: 'sine.inOut' }, 'tune')
-    .to(adVideo, { yPercent: 0, duration: U.rollPeriod / 2, ease: 'sine.inOut' }, `tune+=${U.rollPeriod / 2}`)
-    // 0.3초 이후: 필터·노이즈가 점점 원래대로
-    .to(f, { gray: 0, bright: 1, contrast: 1, duration: U.duration - U.strong, ease: 'power1.out', onUpdate: applyTune }, `tune+=${U.strong}`)
-    .call(clearTune, null, `tune+=${U.duration}`);
-}
-
-// 채널 잡는 효과 흔적 지우기 (CSS 기본 질감으로 복귀)
-function clearTune() {
-  adVideo.style.filter = '';
-  gsap.set(adVideo, { clearProps: 'transform' });
+  addGlowFlash(tl, 0);
 }
 
 // CRT 꺼짐 연출을 타임라인 tl 의 at 지점에 추가
@@ -1359,16 +1536,18 @@ function corruptBurst() {
     .to(glow, { k: E.burstGlow / GLOW.roomOpacity, duration: E.burstFlash, ease: 'power2.out' }, E.burstFlash);
 }
 
-// 영상 끝: 스노우 노이즈 + 지지직 1초
+// 영상 끝: 마지막 프레임을 정지 화면으로 VHS 글리치 k 0 → 1 (무너짐) → 최대치 0.2초 → 탁!
 function corruptEnd() {
   if (power !== 'corrupting') return;
   power = 'corruptEnd';
   ad3.onended = null;
-  const S = ENDING.endStatic;
-  startFx(S);
-  gsap.set(fx, { opacity: 1 });
-  playStatic(S.duration, S.volume);
-  powerTl = gsap.timeline().call(lightsOn, null, S.duration);
+  const G = ENDING.endGlitch;
+  startVhs(snapshotVideo(ad3), {
+    from: 0, to: 1, duration: G.rise, ease: G.ease,
+    hold: G.hold, holdLineMul: G.lineMul,
+    onDone: lightsOn, // 노이즈·소리 즉시 끊고 탁!
+  });
+  playNoise(G.rise + G.hold, G.sound.freq, 0, G.sound.volume);
 }
 
 // 탁! 한 번에: 노이즈·소리 끊김, 방 조명 원복, BUY MORE? 표시
@@ -1426,6 +1605,7 @@ function stopSequence() {
   [heartbeatTween, qBeatTween, glowColorTween, titleTl].forEach((t) => { if (t) t.kill(); });
   heartbeatTween = qBeatTween = glowColorTween = titleTl = null;
   burstDone = false;
+  stopVhs();
   hideBuyBtn();
   stopAds();
   stopAd3();
@@ -1553,7 +1733,8 @@ function tick(time) {
 
   // 노이즈
   if (glitchActive) drawGlitchNoise();
-  if (fxState.active) drawFx();
+  if (vhs.active) drawVhs(time);
+  else if (fxState.active) drawFx();
   updateBands();
 
   requestAnimationFrame(tick);
