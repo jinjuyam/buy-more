@@ -598,8 +598,53 @@ function ensureAudio() {
     if (!AC) return;
     audioCtx = new AC();
   }
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  // iOS 는 'suspended' 외에 'interrupted' 상태도 있음 → running 이 아니면 깨움
+  if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
 }
+
+// 무음 WAV (0.05초) — iOS 무음 스위치 우회용
+function makeSilentWav() {
+  const rate = 8000;
+  const len = 400;
+  const buf = new ArrayBuffer(44 + len);
+  const dv = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); dv.setUint32(4, 36 + len, true); str(8, 'WAVE');
+  str(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
+  str(36, 'data'); dv.setUint32(40, len, true);
+  for (let i = 0; i < len; i++) dv.setUint8(44 + i, 128); // 8bit 무음 = 128
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+// 첫 탭에서 오디오 잠금 해제
+// - iOS 는 무음(진동) 모드면 Web Audio 효과음이 안 남
+//   → 오디오 세션을 'playback' 으로 바꾸거나(사파리 16.4+), 무음 <audio> 를 한 번 재생해 우회
+// - AudioContext 도 첫 탭 안에서 만들고 무음 버퍼를 한 번 재생해 확실히 깨움
+let audioUnlocked = false;
+function unlockAudio() {
+  ensureAudio();
+  if (audioUnlocked || !audioCtx) return;
+  audioUnlocked = true;
+
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 미지원 */ }
+
+  const el = document.createElement('audio');
+  el.setAttribute('playsinline', '');
+  el.src = makeSilentWav();
+  const p = el.play();
+  if (p && p.catch) p.catch(() => {});
+
+  const src = audioCtx.createBufferSource();
+  src.buffer = audioCtx.createBuffer(1, 1, 22050);
+  src.connect(audioCtx.destination);
+  src.start(0);
+}
+
+// 다른 앱 갔다 오면 다시 깨움
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+});
 
 function canPlaySfx() {
   return audioCtx && !isMuted();
@@ -1335,6 +1380,10 @@ function tick(time) {
 // ---------------------------------------------------------
 // 입력: click(=tap) 만 사용
 // ---------------------------------------------------------
+
+// 어디를 탭하든 첫 탭에서 오디오 잠금 해제 (touchend 가 iOS 에서 가장 확실한 제스처)
+window.addEventListener('touchend', unlockAudio, { capture: true, passive: true });
+window.addEventListener('click', unlockAudio, { capture: true });
 
 viewport.addEventListener('click', (e) => {
   const p = toImage(e.clientX, e.clientY);
