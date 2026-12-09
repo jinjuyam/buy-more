@@ -65,7 +65,7 @@ const TV = {
   ringGlow: 'rgba(255, 168, 96, 0.56)',
   ringScale: [0.9, 1.1],  // 링 숨쉬기 크기
   ringOpacity: [0.4, 1],  // 링 숨쉬기 투명도
-  labelGap: 8,            // 링 아래 "TURN ON" 라벨 간격 (화면 px)
+  labelOffset: 120,       // "TURN ON" 라벨: 다이얼 중심에서 아래로 (이미지 픽셀)
   beamScaleY: 0.01,       // 흰 가로줄 / 꺼질 때 납작한 두께 (화면 높이 대비)
   noise: {
     start: { duration: 0.8, bands: [2, 4], strength: 0.8 },  // 켜질 때 지지직
@@ -73,7 +73,6 @@ const TV = {
   },
   time: {
     hintDelay: 0.6,       // 확대 끝나고 유도 시작까지
-    hintRestart: 1,       // 광고 끝나고 꺼진 뒤 유도 다시 시작까지
     hintIdle: 4,          // 반응 없으면 유도 강화까지
     ringPeriod: 2,        // 링 숨쉬기 주기
     ringPeriodFast: 1,    // 유도 강화 시 주기
@@ -90,10 +89,30 @@ const TV = {
   },
 };
 
+// 광고가 끝난 뒤: 정전 → 정적 → 저절로 켜짐 → BUY MORE!
+const AFTER = {
+  blackoutDelay: 0.5,                     // 꺼진 뒤 정전까지 대기
+  blackoutFade: 0.08,                     // "퐉" 어두워지는 시간
+  room: { bright: 0.36, sat: 0.15 },      // 정전된 방 조명
+  silence: 1.2,                           // 완전한 정적
+  burst: { duration: 0.3, bands: [5, 9], strength: 1 }, // 짧고 강한 지지직
+  burstVolume: 0.3,                       // 지지직 소리 볼륨
+  flash: 0.08,                            // 흰색 번쩍
+  noiseFade: 0.3,                         // 노이즈 걷힘
+  ambientNoise: 0.08,                     // 계속 깔리는 옅은 노이즈
+  heartbeat: 0.6,                         // 심장 박동 주기
+  heartbeatScale: 1.04,                   // 박동 크기
+  titleBlinks: 3,                         // 헤더 "BUY MORE!" 깜빡임 횟수
+  titleBlink: 0.12,                       // 깜빡임 한 번 (켜짐/꺼짐 각각)
+  restore: 0.3,                           // 돌아가기 때 조명 원복
+  corrupt: 0.6,                           // (임시) 잠식 시작 글리치 시간
+};
+
 // 효과음 (Web Audio)
 const SOUND = {
   click: { freq: 1800, duration: 0.03, volume: 0.2 },  // 다이얼 "딸깍" (사각파)
   static: { volume: 0.15, freq: 2400, q: 0.8 },        // 지지직 (화이트노이즈 + 밴드패스)
+  thud: { freq: 80, duration: 0.06, volume: 0.3 },     // 정전 "툭" (사인파)
 };
 
 const EASE = 'power3.inOut';
@@ -118,6 +137,9 @@ const fx = $('#fx');
 const fxCtx = fx.getContext('2d');
 const crtOverlay = tvScreen.querySelector('.crt-overlay');
 const tvBeam = $('#tv-beam');
+const buymore = $('#buymore');
+const headerTitle = $('#header-title');
+const root = document.documentElement;
 const dialKnob = $('#dial-knob');
 const dialRing = $('#dial-ring');
 const ringPulse = dialRing.querySelector('.ring-pulse');
@@ -136,8 +158,13 @@ const loader = $('#loader');
 let sceneKey = null;          // 'pc' | 'mobile'
 let scene = null;             // SCENES[sceneKey]
 let state = 'overview';       // overview | zooming | zoomed | returning
-// TV 전원: off | starting(켜지는 중) | playing(광고) | ending(끝 지지직·꺼지는 중) | stopping(돌아가기용 꺼짐)
+// TV 단계:
+//   off(꺼짐) → starting(켜지는 중) → playing(광고) → ending(끝 지지직·꺼짐)
+//   → blackout(정전·정적) → autoOn(저절로 켜짐) → buymore(대기) → corrupt(잠식)
+//   stopping: 돌아가기 직전 빠른 꺼짐
 let power = 'off';
+// 입력(화면 바깥 탭 포함)을 무시하는 단계 — BACK/ESC 는 예외
+const LOCKED = ['blackout', 'autoOn', 'stopping'];
 let viewW = 0;
 let viewH = 0;
 
@@ -162,7 +189,9 @@ const hint = { delay: null, idle: null, pulse: null, visible: false };
 const fxState = { active: false, strength: 1, bands: [] };
 
 // 재생 관련
-let powerTl = null;           // 현재 켜기/끄기 타임라인
+let powerTl = null;           // 현재 진행 중인 TV 타임라인
+let heartbeatTween = null;    // BUY MORE! 박동
+let titleTl = null;           // 헤더 "BUY MORE!" 깜빡임
 let audioCtx = null;
 let staticSound = null;       // 재생 중인 지지직 소리 (즉시 정지용)
 let currentAd = -1;           // 재생 중인 광고 번호
@@ -395,7 +424,8 @@ function zoomIn() {
   });
 }
 
-// BACK / ESC / TV 바깥: 재생 중이면 즉시 정지 → 빠른 꺼짐 → 줌아웃
+// BACK / ESC / TV 바깥: 어느 단계든 소리·영상 정지 → (화면 켜져 있으면 빠른 꺼짐)
+// → 방 조명 원복 → 줌아웃 → 처음 상태로 리셋
 function goBack() {
   if (state !== 'zoomed' || power === 'stopping') return;
   stopHint();
@@ -405,17 +435,27 @@ function goBack() {
     return;
   }
 
-  // 진행 중인 켜기/끄기 타임라인 중단, 영상·소리 즉시 정지
-  if (powerTl) powerTl.kill();
-  stopAds();
-  stopStatic();
-  stopFx();
-  power = 'stopping';
+  const screenOn = Number(gsap.getProperty(tvScreen, 'opacity')) > 0;
 
-  crtOff(TV.time.quickOff).then(() => {
+  // 진행 중인 연출 중단, 영상·소리 즉시 정지
+  stopSequence();
+  power = 'stopping';
+  restoreRoom(AFTER.restore);
+  restoreTitle();
+
+  const done = () => {
     resetTv();
     zoomOut();
-  });
+  };
+
+  if (!screenOn) {
+    done();
+    return;
+  }
+  const tl = gsap.timeline({ onComplete: done });
+  powerTl = tl;
+  addCrtOff(tl, 0);
+  tl.timeScale(tl.duration() / TV.time.quickOff);
 }
 
 function zoomOut() {
@@ -515,11 +555,27 @@ function playClick() {
   osc.stop(t + duration);
 }
 
+// 정전 "툭": 낮은 사인파
+function playThud() {
+  if (!canPlaySfx()) return;
+  const { freq, duration, volume } = SOUND.thud;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t);
+  osc.stop(t + duration);
+}
+
 // "지지직": 화이트노이즈 + 밴드패스 필터
-function playStatic(duration) {
+function playStatic(duration, volume = SOUND.static.volume) {
   stopStatic();
   if (!canPlaySfx()) return;
-  const { volume, freq, q } = SOUND.static;
+  const { freq, q } = SOUND.static;
   const t = audioCtx.currentTime;
   const len = Math.ceil(audioCtx.sampleRate * duration);
   const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
@@ -676,18 +732,18 @@ function drawFx() {
 // TV 켜기 → 광고 → 꺼짐
 // ---------------------------------------------------------
 
-// 즉시 꺼진 상태로 되돌림
+// 즉시 처음 상태(꺼짐)로 되돌림
 function resetTv() {
-  if (powerTl) powerTl.kill();
-  powerTl = null;
+  stopSequence();
   power = 'off';
   body.classList.remove('tv-on');
-  stopAds();
-  stopStatic();
   stopFx();
+  restoreRoom(0);
+  restoreTitle();
   gsap.set(dialKnob, { rotation: 0 });
   gsap.set(tvScreen, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
   gsap.set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
+  gsap.set(buymore, { autoAlpha: 0, scale: 1, scaleX: 1, x: 0, skewX: 0, filter: 'none' });
 }
 
 function powerOn() {
@@ -727,46 +783,162 @@ function powerOn() {
   }, null, `static+=${N.duration}`);
 }
 
-// 5) → 6) 마지막 광고가 끝나면: 강한 지지직 → 꺼짐 → 유도 다시
+// CRT 꺼짐 연출을 타임라인 tl 의 at 지점에 추가
+// 가로줄로 납작 → 가운데 점 → 사라짐, 다이얼 원위치
+function addCrtOff(tl, at) {
+  const T = TV.time;
+  tl.call(() => { stopStatic(); playClick(); }, null, at)
+    .set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 }, at)
+    // 납작해지며 하얗게
+    .to(tvScreen, { scaleY: TV.beamScaleY, duration: T.offFlatten, ease: 'power2.in' }, at)
+    .to(tvBeam, { autoAlpha: 1, duration: T.offFlatten, ease: 'power2.in' }, at)
+    // 가운데 점으로 줄어듦
+    .to(tvScreen, { scaleX: 0, duration: T.offShrink, ease: 'power2.in' }, at + T.offFlatten)
+    .set(tvScreen, { autoAlpha: 0 }, at + T.offFlatten + T.offShrink)
+    // 다이얼 90° → 0°
+    .to(dialKnob, { rotation: 0, duration: T.dialTurn, ease: 'back.out(2)' }, at);
+  return tl;
+}
+
+// 광고가 모두 끝나면:
+// 강한 지지직 → CRT 꺼짐 → 0.5초 → 정전 "퐉"+"툭" → 1.2초 정적 → 저절로 켜짐
 function endSequence() {
   power = 'ending';
   const N = TV.noise.end;
+  const A = AFTER;
   const tl = gsap.timeline();
   powerTl = tl;
 
-  tl.call(() => { startFx(N); playStatic(N.duration); })
-    .call(() => {
-      stopAds();
-      crtOff().then(() => {
-        resetTv();
-        startHint(TV.time.hintRestart); // 8) 1초 뒤 유도 다시 (반복 가능)
-      });
-    }, null, N.duration);
+  // 강한 지지직
+  tl.call(() => { startFx(N); playStatic(N.duration); }, null, 0);
+
+  // CRT 꺼짐
+  tl.call(stopAds, null, N.duration);
+  addCrtOff(tl, N.duration);
+  tl.call(() => {
+    stopFx();
+    gsap.set(tvScreen, { scaleX: 1, scaleY: 1 });
+    gsap.set(tvBeam, { autoAlpha: 0 });
+    power = 'blackout'; // 여기부터 입력 무시
+  });
+
+  // 정전: 0.5초 뒤 0.08초 만에 방이 어두워짐 + "툭"
+  tl.addLabel('blackout', `+=${A.blackoutDelay}`)
+    .call(playThud, null, 'blackout')
+    .to(root, {
+      '--room-bright': A.room.bright,
+      '--room-sat': A.room.sat,
+      duration: A.blackoutFade,
+      ease: 'none',
+    }, 'blackout')
+    // 완전한 정적 뒤 저절로 켜짐
+    .call(autoOn, null, `blackout+=${A.blackoutFade + A.silence}`);
 }
 
-// 7) CRT 꺼짐: 가로줄로 납작 → 가운데 점 → 사라짐, 다이얼 원위치
-//    total 을 주면 그 시간에 맞춰 빠르게
-function crtOff(total) {
-  return new Promise((resolve) => {
-    const T = TV.time;
-    stopStatic();
-    playClick();
+// 저절로 켜짐: 짧고 강한 지지직 + 번쩍 → 노이즈가 걷히며 BUY MORE!
+function autoOn() {
+  power = 'autoOn';
+  const A = AFTER;
+  const tl = gsap.timeline();
+  powerTl = tl;
 
-    const tl = gsap.timeline({ onComplete: resolve });
-    powerTl = tl;
+  // 노이즈 아래에 BUY MORE! 를 미리 깔아둠
+  gsap.set(tvScreen, { autoAlpha: 1, scaleX: 1, scaleY: 1 });
+  gsap.set(buymore, { autoAlpha: 1, scale: 1, x: 0, skewX: 0, filter: 'none' });
+  startFx(A.burst);
+  playStatic(A.burst.duration, A.burstVolume);
 
-    tl.set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 }, 0)
-      // 납작해지며 하얗게
-      .to(tvScreen, { scaleY: TV.beamScaleY, duration: T.offFlatten, ease: 'power2.in' }, 0)
-      .to(tvBeam, { autoAlpha: 1, duration: T.offFlatten, ease: 'power2.in' }, 0)
-      // 가운데 점으로 줄어듦
-      .to(tvScreen, { scaleX: 0, duration: T.offShrink, ease: 'power2.in' }, T.offFlatten)
-      .set(tvScreen, { autoAlpha: 0 })
-      // 다이얼 90° → 0°
-      .to(dialKnob, { rotation: 0, duration: T.dialTurn, ease: 'back.out(2)' }, 0);
+  // 흰색 번쩍
+  tl.set(tvBeam, { autoAlpha: 1, scaleX: 1, scaleY: 1 }, 0)
+    .to(tvBeam, { autoAlpha: 0, duration: A.flash, ease: 'power1.out' }, 0)
+    // 노이즈가 걷히되 옅게 계속 깔림
+    .to(fx, { opacity: A.ambientNoise, duration: A.noiseFade, ease: 'power1.in' }, A.burst.duration)
+    .call(() => {
+      power = 'buymore'; // 화면을 누르면 다음 단계
+      startHeartbeat();
+      blinkTitle();
+    }, null, A.burst.duration);
+}
 
-    if (total) tl.timeScale(tl.duration() / total);
-  });
+// BUY MORE! 박동: 0.6초 주기 scale 1 ↔ 1.04
+function startHeartbeat() {
+  if (heartbeatTween) heartbeatTween.kill();
+  heartbeatTween = gsap.fromTo(
+    buymore,
+    { scale: 1 },
+    {
+      scale: AFTER.heartbeatScale,
+      duration: AFTER.heartbeat / 2,
+      ease: 'sine.inOut',
+      yoyo: true,
+      repeat: -1,
+    },
+  );
+}
+
+// 헤더 "BUY MORE!": 두세 번 깜빡이다가 숨김
+function blinkTitle() {
+  if (titleTl) titleTl.kill();
+  const t = AFTER.titleBlink;
+  titleTl = gsap.timeline();
+  for (let i = 0; i < AFTER.titleBlinks; i++) {
+    titleTl.set(headerTitle, { autoAlpha: 0 }, i * t * 2)
+      .set(headerTitle, { autoAlpha: 1 }, i * t * 2 + t);
+  }
+  titleTl.set(headerTitle, { autoAlpha: 0 }, AFTER.titleBlinks * t * 2);
+}
+
+function restoreTitle() {
+  if (titleTl) titleTl.kill();
+  titleTl = null;
+  gsap.set(headerTitle, { autoAlpha: 1 });
+}
+
+// 방 조명 원복
+function restoreRoom(duration = 0) {
+  gsap.killTweensOf(root);
+  gsap.to(root, { '--room-bright': 1, '--room-sat': 1, duration, ease: 'power1.out' });
+}
+
+// 다음 단계(잠식) 시작 — 지금은 임시로 BUY MORE! 가 글리치하며 사라지기만
+function corrupt() {
+  if (power !== 'buymore') return;
+  power = 'corrupt';
+  console.log('corrupt start');
+
+  if (heartbeatTween) heartbeatTween.kill();
+  heartbeatTween = null;
+  const A = AFTER;
+  const tl = gsap.timeline();
+  powerTl = tl;
+
+  startFx(A.burst);
+  gsap.set(fx, { opacity: 0.4 });
+  playStatic(A.corrupt, A.burstVolume);
+
+  // 매 0.06초마다 위치·기울기·색이 튀는 글리치
+  const steps = Math.floor(A.corrupt / 0.06);
+  for (let i = 0; i < steps; i++) {
+    tl.set(buymore, {
+      x: randInt(-12, 12) * 4,
+      skewX: randInt(-12, 12),
+      scaleX: 1 + Math.random() * 0.2,
+      autoAlpha: Math.random() < 0.3 ? 0.2 : 1,
+      filter: `hue-rotate(${randInt(0, 360)}deg) contrast(1.6)`,
+    }, i * 0.06);
+  }
+  tl.set(buymore, { autoAlpha: 0 }, A.corrupt)
+    .to(fx, { opacity: A.ambientNoise, duration: 0.2 }, A.corrupt);
+}
+
+// 진행 중인 모든 TV 연출·소리·영상 정지
+function stopSequence() {
+  if (powerTl) powerTl.kill();
+  powerTl = null;
+  if (heartbeatTween) heartbeatTween.kill();
+  heartbeatTween = null;
+  stopAds();
+  stopStatic();
 }
 
 // ---------------------------------------------------------
@@ -856,12 +1028,13 @@ function tick(time) {
   applied.ty = pos.ty;
   stage.style.transform = `translate3d(${pos.tx}px, ${pos.ty}px, 0) scale(${s})`;
 
-  // "TURN ON" 라벨: 링 바로 아래 가운데를 화면 좌표로 따라감 (항상 12px)
+  // "TURN ON" 라벨: 다이얼 중심에서 아래로 120px(이미지 픽셀) 지점에 가운데 정렬
+  // 화면 고정 레이어라 배율과 상관없이 항상 12px
   if (hint.visible) {
     const c = dialCenter();
     const lx = pos.tx + c.x * s;
-    const ly = pos.ty + (c.y + TV.ringSize / 2) * s + TV.labelGap;
-    dialLabel.style.transform = `translate3d(${lx}px, ${ly}px, 0) translateX(-50%)`;
+    const ly = pos.ty + (c.y + TV.labelOffset) * s;
+    dialLabel.style.transform = `translate3d(${lx}px, ${ly}px, 0) translate(-50%, -50%)`;
   }
 
   // PC 커서
@@ -896,12 +1069,16 @@ viewport.addEventListener('click', (e) => {
   }
   if (state !== 'zoomed') return;
 
-  if (inDial(p) || inRect(p, scene.screen)) {
-    // 다이얼 또는 화면 → 켜기 (재생 중이면 무시)
-    if (power === 'off') powerOn();
-  } else {
-    // TV 바깥 → 돌아가기
-    goBack();
+  const onScreen = inRect(p, scene.screen);
+  if (inDial(p) || onScreen) {
+    if (power === 'off') {
+      powerOn();                        // 다이얼 또는 화면 → 켜기
+    } else if (power === 'buymore' && onScreen) {
+      corrupt();                        // BUY MORE! 화면 → 다음 단계
+    }
+    // 그 외(재생·연출 중)는 무시
+  } else if (!LOCKED.includes(power)) {
+    goBack();                           // TV 바깥 → 돌아가기 (정전·자동 켜짐 중엔 무시)
   }
 });
 

@@ -65,6 +65,17 @@ body.has-cursor * {
   transform-origin: 0 0;        /* translate + scale 계산 기준: 좌상단 */
 }
 
+/* 방 조명 (정전 연출에서 GSAP 으로 바꿈) */
+:root {
+  --room-bright: 1;
+  --room-sat: 1;
+}
+
+.room,
+#dial-knob {
+  filter: brightness(var(--room-bright)) saturate(var(--room-sat));
+}
+
 .room {
   position: absolute;
   left: 0;
@@ -143,6 +154,14 @@ body.is-touch.state-overview #tv-glare {
 
 .ad.is-front {
   visibility: visible;
+}
+
+/* "BUY MORE!" 화면: 심장 뛰듯 커졌다 작아짐 */
+#buymore {
+  object-fit: cover;
+  max-width: none;
+  transform-origin: 50% 50%;
+  visibility: hidden;
 }
 
 /* 지지직 노이즈 캔버스 */
@@ -478,4 +497,6 @@ body.has-cursor.cursor-visible #cursor { opacity: 1; }
 /* ---------- 세로 화면(모바일) ---------- */
 @media (orientation: portrait) {
   #header { padding: 0 20px; }
+  /* 모바일 확대 상태: "© 2026" 숨김 */
+  body.ui-zoomed .header-copy { display: none; }
 }

@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>BUY MORE! :)</title>
-<link rel="stylesheet" href="style.css?v=202612092251">
+<link rel="stylesheet" href="style.css?v=202612092258">
 </head>
 <body class="is-loading state-overview">
 
@@ -25,6 +25,8 @@
           <!-- src 는 main.js 의 ADS 상수에서 지정 -->
           <video id="ad" class="ad" playsinline webkit-playsinline preload="auto"></video>
           <video id="ad2" class="ad" playsinline webkit-playsinline preload="auto"></video>
+          <!-- 정전 뒤 저절로 켜지는 "BUY MORE!" 화면 -->
+          <img id="buymore" src="assets/buymore.png" alt="" draggable="false">
           <!-- 지지직 노이즈 -->
           <canvas id="fx"></canvas>
           <!-- CRT 오버레이: 스캔라인 + 가장자리 어둡게 -->
@@ -59,14 +61,14 @@
         <i data-lucide="arrow-left"></i><span>Back</span>
       </button>
     </div>
-    <div class="header-center"><strong>BUY MORE!</strong></div>
+    <div class="header-center"><strong id="header-title">BUY MORE!</strong></div>
     <div class="header-right">
       <!-- 음소거 토글: 광고 소리 + 효과음 모두에 적용 (기본: 소리 켜짐) -->
       <button id="btn-mute" class="header-btn icon-btn" type="button" aria-label="Mute" aria-pressed="false">
         <i data-lucide="volume-x" class="icon-muted"></i>
         <i data-lucide="volume-2" class="icon-unmuted"></i>
       </button>
-      <span>© 2026</span>
+      <span class="header-copy">© 2026</span>
     </div>
   </header>
 
@@ -88,6 +90,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script src="main.js?v=202612092251"></script>
+  <script src="main.js?v=202612092258"></script>
 </body>
 </html>
