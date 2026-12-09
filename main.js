@@ -1,7 +1,7 @@
 /* =========================================================
    BUY MORE! — 레트로 방 미디어아트
    진입 화면(overview) → TV 확대(zoomed)
-   → 다이얼로 TV 켜기 → 광고 ad1 → ad2 재생 → 자동 꺼짐
+   → 다이얼로 TV 켜기 → 광고(ads12) 재생 → 자동 꺼짐
    입력은 click(=tap)만 사용
    ========================================================= */
 
@@ -25,8 +25,18 @@ const SCENES = {
   },
 };
 
-// 광고 영상 (순서대로 재생)
-const ADS = ['assets/ad1.mp4', 'assets/ad2.mp4'];
+// 광고 영상 (광고 1+2 합본 14초, 소리 포함)
+const AD_VIDEO = 'assets/ads12.mp4';
+// 광고 사이 글리치 (영상 안 광고 1 → 2 넘어가는 순간)
+const AD_GLITCH = {
+  at: 6.0,                  // 영상 안에서 글리치 시점(초)
+  duration: 0.15,           // 글리치 길이(초)
+  noiseOpacity: 0.5,        // 스노우 노이즈 opacity
+  bands: [3, 4],            // 가로 띠 개수
+  shift: [8, 24],           // 띠가 좌우로 밀리는 거리 (화면 px)
+  strength: 1,
+  brightness: 1.3,          // 화면 번쩍 밝기 → 1
+};
 
 // 구도 비율
 const COMPOSE = {
@@ -177,7 +187,7 @@ const imgs = { pc: $('#room-pc'), mobile: $('#room-mobile') };
 const tvGlass = $('#tv-glass');
 const tvGlare = $('#tv-glare');
 const tvScreen = $('#tv-screen');
-const videos = [$('#ad'), $('#ad2')];
+const adVideo = $('#ad');
 const fx = $('#fx');
 const fxCtx = fx.getContext('2d');
 const crtOverlay = tvScreen.querySelector('.crt-overlay');
@@ -251,7 +261,7 @@ let burstDone = false;        // 잠식 영상 8.15초 번쩍 처리 여부
 let ad3Loaded = false;
 let audioCtx = null;
 let staticSound = null;       // 재생 중인 지지직 소리 (즉시 정지용)
-let currentAd = -1;           // 재생 중인 광고 번호
+let adGlitchDone = false;     // 광고 6초 글리치 실행 여부 (한 번만)
 
 // ---------------------------------------------------------
 // 유틸
@@ -760,61 +770,60 @@ function stopStatic() {
 // 광고 영상
 // ---------------------------------------------------------
 
-// 클릭 순간 재생 준비: 사용자 제스처 안에서 play() 를 한 번 불러둬야
-// 나중에 (타임라인 안에서) 소리와 함께 재생할 수 있음 (iOS 등 자동재생 제한)
-function primeAds() {
-  videos.forEach((v) => {
-    v.muted = true;
-    const p = v.play();
-    if (p && p.catch) p.catch(() => { /* 바로 멈추므로 AbortError 는 무시 */ });
-    v.pause();
-  });
+// 다이얼 클릭 안에서 소리 켠 채 play() 를 한 번 불러둠
+// → 켜짐 연출(약 1.3초) 뒤 타임라인 안에서도 소리와 함께 재생 가능 (iOS 등 자동재생 제한)
+function primeAd() {
+  adVideo.muted = isMuted();
+  const p = adVideo.play();
+  if (p && p.catch) p.catch(() => { /* 바로 멈추므로 AbortError 는 무시 */ });
+  adVideo.pause();
 }
 
 function stopAds() {
-  currentAd = -1;
-  if (videos.includes(activeVideo)) activeVideo = null;
-  videos.forEach((v) => {
-    v.onended = null;
-    v.onplaying = null;
-    v.pause();
-    v.muted = true;
-    try { v.currentTime = 0; } catch (e) { /* 아직 로드 전 */ }
-    v.classList.remove('is-front');
-  });
+  if (activeVideo === adVideo) activeVideo = null;
+  adVideo.onended = null;
+  adVideo.onplaying = null;
+  adVideo.ontimeupdate = null;
+  adVideo.pause();
+  adVideo.muted = true;
+  try { adVideo.currentTime = 0; } catch (e) { /* 아직 로드 전 */ }
+  adVideo.classList.remove('is-front');
+  adGlitchDone = false; // 나갔다 다시 들어오면 글리치도 다시
 }
 
-// i 번째 광고 재생. 첫 프레임이 나오면 onStarted 호출
-function playAd(i, onStarted) {
-  const v = videos[i];
-  currentAd = i;
+// 광고 재생. 첫 프레임이 나오면 onStarted 호출, 끝나면 지지직 → 정전
+function playAd(onStarted) {
+  const v = adVideo;
   activeVideo = v;
+  adGlitchDone = false;
   v.muted = isMuted();
   v.currentTime = 0;
 
   // 영상이 늦게 뜨면(느린 회선) 노이즈를 유지하다가, 너무 늦으면 그냥 걷어냄
   let started = false;
   const fallback = gsap.delayedCall(TV.time.adStartTimeout, () => {
-    if (!started && onStarted && currentAd === i) { started = true; onStarted(); }
+    if (!started && onStarted && power === 'playing') { started = true; onStarted(); }
   });
 
   v.onplaying = () => {
     v.onplaying = null;
     fallback.kill();
-    // 화면에 나온 뒤에 이전 영상을 숨김 → 끊김 없이 전환
     v.classList.add('is-front');
-    videos.forEach((o, k) => { if (k !== i) o.classList.remove('is-front'); });
     if (!started && onStarted) { started = true; onStarted(); }
+  };
+
+  // 6초 지점: 광고 1 → 2 사이 글리치 (한 번만)
+  v.ontimeupdate = () => {
+    if (!adGlitchDone && power === 'playing' && v.currentTime >= AD_GLITCH.at) {
+      adGlitchDone = true;
+      adGlitch();
+    }
   };
 
   v.onended = () => {
     v.onended = null;
-    if (power !== 'playing') return;
-    if (i + 1 < videos.length) {
-      playAd(i + 1);           // 다음 광고 바로 이어서
-    } else {
-      endSequence();           // 마지막 광고 끝 → 지지직 → 꺼짐
-    }
+    v.ontimeupdate = null;
+    if (power === 'playing') endSequence(); // 지지직 → 꺼짐 → 정전
   };
 
   const p = v.play();
@@ -827,6 +836,18 @@ function playAd(i, onStarted) {
   }
 }
 
+// 광고 사이 글리치 (0.15초): 스노우 노이즈 0.5 + 가로 띠 밀림 + 화면 번쩍
+// 소리는 영상에 들어 있으므로 따로 안 냄
+function adGlitch() {
+  const G = AD_GLITCH;
+  startFx({ bands: G.bands, strength: G.strength, shift: G.shift });
+  gsap.set(fx, { opacity: G.noiseOpacity });
+  gsap.delayedCall(G.duration, () => { if (power === 'playing') stopFx(); });
+  gsap.fromTo(tvScreen,
+    { filter: `brightness(${G.brightness})` },
+    { filter: 'brightness(1)', duration: G.duration, ease: 'power1.out', clearProps: 'filter' });
+}
+
 // ---------------------------------------------------------
 // TV 화면 노이즈 (#fx): 흑백 스노우 + 가로 띠 밀림
 // ---------------------------------------------------------
@@ -835,6 +856,7 @@ function startFx(cfg) {
   fxState.active = true;
   fxState.strength = cfg.strength;
   fxState.bandCount = cfg.bands;
+  fxState.shift = cfg.shift || null; // [min, max] 화면 px (없으면 기본: 폭의 1/8 이내)
   gsap.killTweensOf(fx);
   gsap.set(fx, { opacity: 1 });
 }
@@ -874,7 +896,14 @@ function drawFx() {
   for (let b = 0; b < n; b++) {
     const bh = randInt(1, 6);
     const by = randInt(0, h - bh);
-    const shift = randInt(-w / 8, w / 8);
+    let shift;
+    if (fxState.shift) {
+      // 화면 px → 캔버스 px (캔버스는 이미지 1/4 해상도, 이미지는 배율 s 로 표시)
+      const px = randInt(fxState.shift[0], fxState.shift[1]) / (4 * applied.s);
+      shift = Math.random() < 0.5 ? -px : px;
+    } else {
+      shift = randInt(-w / 8, w / 8);
+    }
     fxCtx.drawImage(fx, 0, by, w, bh, shift, by, w, bh);
     fxCtx.fillStyle = `rgba(255, 255, 255, ${0.12 + Math.random() * 0.24 * k})`;
     fxCtx.fillRect(0, by, w, bh);
@@ -942,7 +971,7 @@ function powerOn() {
 
   // ※ 이 클릭 안에서: 오디오 생성/resume + 광고 재생 준비
   ensureAudio();
-  primeAds();
+  primeAd();
 
   const T = TV.time;
   const N = TV.noise.start;
@@ -966,10 +995,10 @@ function powerOn() {
   addGlowFlash(tl, tl.labels.static);
   tl.to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'static');
 
-  // 4) 노이즈가 걷히며 ad1 재생
+  // 4) 노이즈가 걷히며 광고 재생
   tl.call(() => {
     power = 'playing';
-    playAd(0, () => fadeFx(T.noiseFade));
+    playAd(() => fadeFx(T.noiseFade));
   }, null, `static+=${N.duration}`);
 }
 
@@ -1532,7 +1561,7 @@ function init() {
   }
 
   // 광고 영상 소스 (미리 받아두기: preload="auto")
-  videos.forEach((v, i) => { v.src = ADS[i]; });
+  adVideo.src = AD_VIDEO;
 
   measure();
   setScene(sceneKeyForView());
