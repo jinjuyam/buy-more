@@ -6,6 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>BUY MORE! :)</title>
+<!-- VHS 화면용 픽셀 폰트 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="is-loading state-overview">
@@ -16,10 +20,30 @@
       <!-- 배경 이미지는 원본 픽셀 크기 그대로 (JS 가 src/크기 지정) -->
       <img id="room-pc" class="room" alt="" draggable="false">
       <img id="room-mobile" class="room" alt="" draggable="false">
-      <!-- TV 유리 화면 위 placeholder (이미지와 같이 움직임) -->
-      <div id="tv-screen"></div>
+      <!-- TV 유리 화면 (이미지와 같이 움직임) -->
+      <div id="tv-glass">
+        <div id="tv-glare"></div>
+        <!-- CRT 전원 연출 레이어 -->
+        <div id="tv-crt">
+          <!-- placeholder: 다음 단계에서 광고 영상으로 교체 -->
+          <div id="tv-screen">
+            <span class="vhs vhs-tl">PLAY ▶</span>
+            <span class="vhs vhs-tr">SP</span>
+            <span class="vhs vhs-bl">CH 03</span>
+          </div>
+          <canvas id="tv-noise"></canvas>
+          <div id="tv-beam"></div>
+        </div>
+      </div>
+      <!-- 다이얼 손잡이 (배경 다이얼 위에 정확히 얹어 회전) -->
+      <img id="dial-knob" src="assets/dial-knob.png" alt="" draggable="false">
+      <!-- 켜기 유도 빛 링 -->
+      <div id="dial-ring"><div class="ring-pulse"></div></div>
     </div>
   </main>
+
+  <!-- "TURN ON" 라벨: 화면 고정 레이어에서 다이얼을 따라감 -->
+  <p id="dial-label"><span>Turn on</span></p>
 
   <!-- 비네팅 + 필름 그레인 -->
   <div class="overlay vignette"></div>
@@ -53,7 +77,10 @@
 
   <!-- PC 커스텀 커서 -->
   <div id="cursor" aria-hidden="true">
-    <div class="cursor-ring"><i data-lucide="zoom-in"></i></div>
+    <div class="cursor-ring">
+      <i data-lucide="zoom-in" class="icon-zoom"></i>
+      <i data-lucide="power" class="icon-power"></i>
+    </div>
     <div class="cursor-dot"></div>
     <span class="cursor-label">Click to watch</span>
   </div>

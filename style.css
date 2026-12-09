@@ -78,11 +78,61 @@ body.has-cursor * {
   display: block;
 }
 
-/* TV 화면 placeholder: 어두운 파랑 → 밝은 하늘색 + 옅은 가로줄
-   (stage 안이라 단위는 이미지 원본 픽셀) */
-#tv-screen {
+/* ---------- TV 유리 화면 (stage 안이라 단위는 이미지 원본 픽셀) ---------- */
+
+/* 유리 영역: 위치·모서리는 JS 가 SCENES / TV 상수로 지정 */
+#tv-glass {
   position: absolute;
-  border-radius: 8%;
+  overflow: hidden;
+}
+
+/* 꺼진 유리 위의 은은한 빛 (진입 화면에서 "누를 수 있다" 신호) */
+#tv-glare {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(140, 196, 255, 0.28) 0%,
+    rgba(140, 196, 255, 0.08) 56%,
+    rgba(140, 196, 255, 0) 100%
+  );
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+/* PC: TV 호버 시 밝아짐 */
+#tv-glare.is-bright {
+  opacity: 1;
+}
+
+/* 모바일: 2.4초 주기 은은한 밝기 변화 (탭 가능 신호) */
+body.is-touch.state-overview #tv-glare {
+  animation: tv-breathe 2400ms ease-in-out infinite;
+}
+
+@keyframes tv-breathe {
+  0%, 100% { opacity: 0; }
+  50%      { opacity: 1; }
+}
+
+/* CRT 전원 연출 레이어: 켜질 때 펼쳐지고 꺼질 때 납작해짐 */
+#tv-crt {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  visibility: hidden;           /* off: 원본 이미지의 검은 유리가 보임 */
+}
+
+#tv-crt > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* placeholder 화면 (다음 단계에서 광고 영상으로 교체될 자리) */
+#tv-screen {
+  visibility: hidden;
   background:
     repeating-linear-gradient(
       to bottom,
@@ -90,23 +140,75 @@ body.has-cursor * {
       rgba(255, 255, 255, 0.08) 92px 96px
     ),
     linear-gradient(to bottom, #2a4f7a 0%, #8ccaf0 100%);
-  filter: brightness(1);
-  transition: filter 300ms ease;
+  font-family: "VT323", "Courier New", monospace;
+  color: #fff;
+  line-height: 1;
+  letter-spacing: 0;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.48);
+  /* font-size / padding 은 JS 가 화면 높이 기준으로 지정 */
 }
 
-/* PC: TV 호버 시 밝기 */
-#tv-screen.is-bright {
-  filter: brightness(1.24);
+.vhs {
+  position: absolute;
 }
 
-/* 모바일: 2.4초 주기 은은한 밝기 변화 (탭 가능 신호) */
-body.is-touch.state-overview #tv-screen {
-  animation: tv-breathe 2400ms ease-in-out infinite;
+.vhs-tl { left: var(--vhs-pad); top: var(--vhs-pad); }
+.vhs-tr { right: var(--vhs-pad); top: var(--vhs-pad); }
+.vhs-bl { left: var(--vhs-pad); bottom: var(--vhs-pad); }
+
+#tv-noise {
+  visibility: hidden;
+  image-rendering: pixelated;
 }
 
-@keyframes tv-breathe {
-  0%, 100% { filter: brightness(1); }
-  50%      { filter: brightness(1.24); }
+/* 흰색 가로줄 → 화면 가득 번쩍 */
+#tv-beam {
+  visibility: hidden;
+  background: #fff;
+  box-shadow: 0 0 48px 16px rgba(255, 255, 255, 0.8);
+  transform-origin: 50% 50%;
+}
+
+/* ---------- 다이얼 ---------- */
+#dial-knob {
+  position: absolute;
+  max-width: none;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+/* 다이얼 빛 링 (지름은 이미지 픽셀, 선·글로우는 JS 가 배율 보정) */
+#dial-ring {
+  position: absolute;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ring-pulse {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border-style: solid;
+  border-color: rgba(255, 200, 140, 0.8);
+  transform-origin: 50% 50%;
+}
+
+/* "TURN ON" 라벨: 화면 고정 레이어 (배율과 상관없이 12px) */
+#dial-label {
+  position: fixed;
+  z-index: 25;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* 4초 반응 없으면 깜빡임 */
+#dial-label.is-urgent span {
+  animation: blink 1000ms steps(1) infinite;
 }
 
 /* ---------- 오버레이 (비네팅 / 그레인 / 글리치) ---------- */
@@ -328,11 +430,20 @@ body.has-cursor.cursor-visible #cursor { opacity: 1; }
   transition: opacity 200ms ease;
 }
 
-/* TV 호버 상태 */
+.cursor-ring svg {
+  position: absolute;
+}
+
+/* TV 호버 상태 (진입 화면) */
 #cursor.is-hover .cursor-ring { width: 72px; height: 72px; }
-#cursor.is-hover .cursor-ring svg,
+#cursor.is-hover .icon-zoom,
 #cursor.is-hover .cursor-label { opacity: 1; }
 #cursor.is-hover .cursor-dot { opacity: 0; }
+
+/* 다이얼 호버 상태 (확대 화면) */
+#cursor.is-dial .cursor-ring { width: 56px; height: 56px; }
+#cursor.is-dial .icon-power { opacity: 1; }
+#cursor.is-dial .cursor-dot { opacity: 0; }
 
 /* ---------- 로딩 ---------- */
 #loader {
