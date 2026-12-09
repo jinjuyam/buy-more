@@ -27,6 +27,8 @@ const SCENES = {
 
 // 광고 영상 (광고 1+2 합본 14초, 소리 포함)
 const AD_VIDEO = 'assets/ads12.mp4';
+// 영상 기본 질감 (style.css 의 .ad filter 와 같은 값) — 튜닝 필터를 이 뒤에 덧붙임
+const AD_TEXTURE = 'blur(0.4px) contrast(0.9) saturate(1.08) brightness(0.94)';
 // 광고 사이 글리치 (영상 안 광고 1 → 2 넘어가는 순간)
 const AD_GLITCH = {
   at: 6.0,                  // 영상 안에서 글리치 시점(초)
@@ -78,8 +80,19 @@ const TV = {
   labelOffset: 120,       // "TURN ON" 라벨: 다이얼 중심에서 아래로 (이미지 픽셀)
   beamScaleY: 0.01,       // 흰 가로줄 / 꺼질 때 납작한 두께 (화면 높이 대비)
   noise: {
-    start: { duration: 0.8, bands: [2, 4], strength: 0.8 },  // 켜질 때 지지직
     end:   { duration: 1.2, bands: [4, 7], strength: 1 },    // 광고 끝 지지직 (더 강하게)
+  },
+  // 켜질 때 "채널 잡는" 짧은 노이즈: 광고를 바로 재생하고 그 위에 겹쳐 사라짐
+  tune: {
+    duration: 1.0,          // 전체 길이 (이 시간 동안 점점 사라짐)
+    strong: 0.3,            // 0 ~ 0.3초: 가장 강한 구간
+    filter: { gray: 0.8, bright: 1.2, contrast: 0.8 }, // 영상 흑백·밝게·대비 낮게 → 원래대로
+    roll: -12,              // 세로 롤링: translateY 0 → -12% → 0
+    rollPeriod: 0.3,        // 롤링 1회 시간
+    noiseOpacity: 0.6,      // 스노우 노이즈 opacity → 0
+    bands: [1, 3],
+    strength: 0.8,
+    sound: { duration: 0.3, volume: 0.12 }, // 짧은 지지직 소리
   },
   time: {
     hintDelay: 0.6,       // 확대 끝나고 유도 시작까지
@@ -790,6 +803,7 @@ function stopAds() {
   adVideo.muted = true;
   try { adVideo.currentTime = 0; } catch (e) { /* 아직 로드 전 */ }
   adVideo.classList.remove('is-front');
+  clearTune();
   adGlitchDone = false; // 나갔다 다시 들어오면 글리치도 다시
 }
 
@@ -978,7 +992,7 @@ function powerOn() {
   primeAd();
 
   const T = TV.time;
-  const N = TV.noise.start;
+  const U = TV.tune;
   const tl = gsap.timeline();
   powerTl = tl;
 
@@ -993,17 +1007,43 @@ function powerOn() {
     .to(tvBeam, { scaleX: 1, duration: T.lineGrow, ease: 'power2.out' })
     .to(tvBeam, { scaleY: 1, duration: T.lineOpen, ease: 'power2.in' });
 
-  // 3) 지지직: 스노우 노이즈 + 띠 + 소리 (번쩍과 함께 방에 빛이 확 번짐)
-  tl.addLabel('static')
-    .call(() => { setGlowColor(GLOW.colors.ad); startFx(N); playStatic(N.duration); }, null, 'static');
-  addGlowFlash(tl, tl.labels.static);
-  tl.to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'static');
+  // 3) 펼쳐지는 순간 광고 바로 재생 + 번쩍과 함께 방에 빛이 확 번짐
+  tl.addLabel('tune')
+    .call(() => {
+      power = 'playing';
+      setGlowColor(GLOW.colors.ad);
+      playAd();
+      startFx(U);
+      // 노이즈: 0.6 유지 → 0.3초부터 사라짐 (startFx 가 fx 트윈을 지우므로 그 뒤에 만듦)
+      gsap.fromTo(fx, { opacity: U.noiseOpacity }, {
+        opacity: 0, delay: U.strong, duration: U.duration - U.strong, ease: 'power1.out',
+        onComplete: () => { fxState.active = false; },
+      });
+      playStatic(U.sound.duration, U.sound.volume);
+    }, null, 'tune');
+  addGlowFlash(tl, tl.labels.tune);
+  tl.to(tvBeam, { autoAlpha: 0, duration: 0.12, ease: 'power1.out' }, 'tune');
 
-  // 4) 노이즈가 걷히며 광고 재생
-  tl.call(() => {
-    power = 'playing';
-    playAd(() => fadeFx(T.noiseFade));
-  }, null, `static+=${N.duration}`);
+  // 4) 채널 잡는 노이즈 (1.0초): 0 ~ 0.3초 강하게, 이후 점점 사라짐
+  //    영상 흑백·밝게 + 세로 롤링 + 스노우 노이즈
+  const f = { gray: U.filter.gray, bright: U.filter.bright, contrast: U.filter.contrast };
+  const applyTune = () => {
+    adVideo.style.filter = `${AD_TEXTURE} grayscale(${f.gray}) brightness(${f.bright}) contrast(${f.contrast})`;
+  };
+  tl.set(adVideo, { yPercent: 0 }, 'tune')
+    .call(applyTune, null, 'tune')
+    // 세로 롤링 0 → -12% → 0 (0.3초에 1회)
+    .to(adVideo, { yPercent: U.roll, duration: U.rollPeriod / 2, ease: 'sine.inOut' }, 'tune')
+    .to(adVideo, { yPercent: 0, duration: U.rollPeriod / 2, ease: 'sine.inOut' }, `tune+=${U.rollPeriod / 2}`)
+    // 0.3초 이후: 필터·노이즈가 점점 원래대로
+    .to(f, { gray: 0, bright: 1, contrast: 1, duration: U.duration - U.strong, ease: 'power1.out', onUpdate: applyTune }, `tune+=${U.strong}`)
+    .call(clearTune, null, `tune+=${U.duration}`);
+}
+
+// 채널 잡는 효과 흔적 지우기 (CSS 기본 질감으로 복귀)
+function clearTune() {
+  adVideo.style.filter = '';
+  gsap.set(adVideo, { clearProps: 'transform' });
 }
 
 // CRT 꺼짐 연출을 타임라인 tl 의 at 지점에 추가
