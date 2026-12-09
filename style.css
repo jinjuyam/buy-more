@@ -1,0 +1,360 @@
+/* =========================================================
+   BUY MORE! — 레트로 방 미디어아트 (진입 화면 → TV 확대)
+   모든 크기·여백·간격은 4의 배수
+   ========================================================= */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100dvh;               /* 모바일 주소창 높이 변화 대응 */
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  overscroll-behavior: none;    /* 당겨서 새로고침 방지 */
+  touch-action: none;           /* 더블탭 확대·스크롤 방지 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+body {
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* PC: 기본 커서 숨김 (커스텀 커서 사용) */
+body.has-cursor,
+body.has-cursor * {
+  cursor: none !important;
+}
+
+/* ---------- 카메라 / 스테이지 ---------- */
+#viewport {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+#stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;        /* translate + scale 계산 기준: 좌상단 */
+}
+
+.room {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  max-width: none;
+  pointer-events: none;
+}
+
+.room.is-active {
+  display: block;
+}
+
+/* TV 화면 placeholder: 어두운 파랑 → 밝은 하늘색 + 옅은 가로줄
+   (stage 안이라 단위는 이미지 원본 픽셀) */
+#tv-screen {
+  position: absolute;
+  border-radius: 8%;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 92px,
+      rgba(255, 255, 255, 0.08) 92px 96px
+    ),
+    linear-gradient(to bottom, #2a4f7a 0%, #8ccaf0 100%);
+  filter: brightness(1);
+  transition: filter 300ms ease;
+}
+
+/* PC: TV 호버 시 밝기 */
+#tv-screen.is-bright {
+  filter: brightness(1.24);
+}
+
+/* 모바일: 2.4초 주기 은은한 밝기 변화 (탭 가능 신호) */
+body.is-touch.state-overview #tv-screen {
+  animation: tv-breathe 2400ms ease-in-out infinite;
+}
+
+@keyframes tv-breathe {
+  0%, 100% { filter: brightness(1); }
+  50%      { filter: brightness(1.24); }
+}
+
+/* ---------- 오버레이 (비네팅 / 그레인 / 글리치) ---------- */
+.overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  pointer-events: none;
+}
+
+.vignette {
+  z-index: 10;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 52%,
+    rgba(0, 0, 0, 0.56) 100%
+  );
+}
+
+/* 아주 옅은 필름 그레인 (SVG 노이즈를 조금씩 흔들어 움직이게) */
+.grain {
+  z-index: 11;
+  inset: -64px;
+  width: auto;
+  height: auto;
+  opacity: 0.08;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  animation: grain 800ms steps(4) infinite;
+}
+
+@keyframes grain {
+  0%   { transform: translate(0, 0); }
+  25%  { transform: translate(-16px, 8px); }
+  50%  { transform: translate(12px, -12px); }
+  75%  { transform: translate(-8px, -16px); }
+  100% { transform: translate(0, 0); }
+}
+
+#glitch-noise {
+  z-index: 20;
+  opacity: 0;
+  image-rendering: pixelated;
+}
+
+#glitch-bands {
+  z-index: 21;
+  overflow: hidden;
+}
+
+/* 글리치 띠: 현재 장면을 배경으로 복사해 좌우로 밀어냄 */
+.glitch-band {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  background-repeat: no-repeat;
+  visibility: hidden;
+}
+
+/* ---------- 헤더 ---------- */
+#header {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 64px;
+  padding: 0 48px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  pointer-events: none;         /* 버튼만 클릭 가능 */
+}
+
+.header-left,
+.header-right {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.header-left  { justify-self: start; }
+.header-right { justify-self: end; gap: 4px; }
+.header-center strong { font-weight: 700; }
+
+.header-label,
+#btn-back {
+  transition: opacity 300ms ease;
+}
+
+.header-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;                 /* 터치 영역 44px */
+}
+
+/* "← BACK" 은 "Media Art" 자리에 겹쳐 배치 */
+#btn-back {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.icon-btn {
+  justify-content: center;
+  width: 44px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+
+.header-btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* 음소거 아이콘 토글 */
+#btn-mute .icon-unmuted,
+#btn-mute.is-muted .icon-muted { display: block; }
+#btn-mute .icon-muted,
+#btn-mute.is-muted .icon-unmuted { display: none; }
+
+/* 확대 완료 후 헤더 상태 */
+body.ui-zoomed .header-label { opacity: 0; }
+body.ui-zoomed #btn-back,
+body.ui-zoomed #btn-mute {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ---------- 모바일 안내 문구 ---------- */
+#tap-hint {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  text-align: center;
+  display: none;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+body.is-touch #tap-hint { display: block; }
+body.is-touch.state-overview #tap-hint {
+  opacity: 1;
+  animation: hint-blink 2400ms ease-in-out infinite;
+}
+
+@keyframes hint-blink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.24; }
+}
+
+/* ---------- PC 커스텀 커서 ---------- */
+#cursor {
+  position: fixed;
+  z-index: 50;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  display: none;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+body.has-cursor #cursor { display: block; }
+body.has-cursor.cursor-visible #cursor { opacity: 1; }
+
+.cursor-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 40px;
+  height: 40px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: width 300ms ease, height 300ms ease;
+}
+
+.cursor-ring svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.cursor-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, -50%);
+  transition: opacity 200ms ease;
+}
+
+.cursor-label {
+  position: absolute;
+  left: 48px;                   /* 72px 원 반지름 36 + 간격 12 */
+  top: -8px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+/* TV 호버 상태 */
+#cursor.is-hover .cursor-ring { width: 72px; height: 72px; }
+#cursor.is-hover .cursor-ring svg,
+#cursor.is-hover .cursor-label { opacity: 1; }
+#cursor.is-hover .cursor-dot { opacity: 0; }
+
+/* ---------- 로딩 ---------- */
+#loader {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  font-family: "Courier New", Courier, monospace;
+}
+
+#loader .blink {
+  animation: blink 800ms steps(1) infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+/* ---------- 세로 화면(모바일) ---------- */
+@media (orientation: portrait) {
+  #header { padding: 0 20px; }
+}
