@@ -344,6 +344,47 @@ body.is-touch.state-overview #tv-glare {
   opacity: 0;
 }
 
+/* "지금 구매하기" 버튼 위치: 화면 고정 레이어 (JS 가 매 프레임 TV 화면 하단 중앙으로 옮김) */
+#buy-wrap {
+  position: fixed;
+  z-index: 25;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+}
+
+/* 쇼핑몰 결제 버튼 모양 */
+#buy-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 32px;
+  border: 0;
+  border-radius: 28px;
+  background: #fff;
+  color: #111;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  visibility: hidden;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* 아이콘 24px, 선 2 (20px 초과) */
+#buy-btn svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2;
+  color: #111;
+  flex: none;
+}
+
 /* 4초 반응 없으면 깜빡임 */
 #dial-label.is-urgent span {
   animation: blink 1000ms steps(1) infinite;
@@ -608,4 +649,17 @@ body.has-cursor.cursor-visible #cursor { opacity: 1; }
   #header { padding: 0 20px; }
   /* 모바일 확대 상태: "© 2026" 숨김 */
   body.ui-zoomed .header-copy { display: none; }
+
+  /* 구매 버튼: 높이 48, 패딩 24, 글자 16, 아이콘 20px(선 1.5) */
+  #buy-btn {
+    height: 48px;
+    padding: 0 24px;
+    border-radius: 24px;
+    font-size: 16px;
+  }
+  #buy-btn svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.5;
+  }
 }

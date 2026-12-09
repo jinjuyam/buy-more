@@ -130,6 +130,23 @@ const AFTER = {
   restore: 0.3,                           // 돌아가기 때 조명 원복
 };
 
+// BUY MORE! 화면의 "지금 구매하기" 버튼
+const BUY_BTN = {
+  bottom: 24,             // TV 화면 아래 끝에서 버튼 아래 끝까지 (화면 px)
+  delay: 1.0,             // BUY MORE! 화면이 뜨고 등장까지
+  enterY: 16,             // 아래에서 올라오는 거리
+  enter: 0.4,             // 등장 시간
+  float: -8,              // 둥둥: translateY 0 → -8px → 0
+  floatPeriod: 2.4,       // 둥둥 주기
+  shadowLow: '0 12px 32px rgba(0, 0, 0, 0.55)',  // 아래일 때 그림자
+  shadowHigh: '0 20px 40px rgba(0, 0, 0, 0.35)', // 위일 때 그림자
+  idle: 4,                // 이 시간 동안 클릭 없으면 통통
+  bounce: -16,            // 통통 높이
+  bounceTime: 0.5,        // 통통 시간
+  pressScale: 0.94,       // 눌림
+  press: 0.2,             // 눌렸다 사라지는 시간
+};
+
 // 잠식 영상 → 엔딩 (BUY MORE? → 처음으로)
 const CORRUPT_VIDEO = 'assets/ad3.mp4';
 const ENDING = {
@@ -207,6 +224,8 @@ const fxCtx = fx.getContext('2d');
 const crtOverlay = tvScreen.querySelector('.crt-overlay');
 const tvBeam = $('#tv-beam');
 const tvFlash = $('#tv-flash');
+const buyWrap = $('#buy-wrap');
+const buyBtn = $('#buy-btn');
 const buymore = $('#buymore');
 const ad3 = $('#ad3');
 const buymoreQ = $('#buymore-q');
@@ -256,6 +275,9 @@ let camTween = null;
 let parTween = null;
 let glitchActive = false;     // 줌인 순간 전체 화면 글리치
 const mouse = { x: -999, y: -999, inside: false };
+
+// 구매 버튼 (visible: 위치 갱신 여부)
+const buy = { visible: false, float: null, idle: null };
 
 // 켜기 유도
 const hint = { delay: null, idle: null, pulse: null, visible: false };
@@ -1132,7 +1154,9 @@ function autoOn() {
       power = 'buymore'; // 화면을 누르면 다음 단계
       startHeartbeat();
       blinkTitle();
-    }, null, A.burst.duration);
+    }, null, A.burst.duration)
+    // 1초 뒤 "지금 구매하기" 버튼 등장
+    .call(showBuyBtn, null, A.burst.duration + BUY_BTN.delay);
 }
 
 // BUY MORE! 박동: 0.6초 주기 scale 1 ↔ 1.04
@@ -1202,8 +1226,9 @@ function corrupt() {
     });
   }
 
-  // "딸랑" + 헤더 숨김 + 박동 멈춤
+  // "딸랑" + 헤더 숨김 + 박동 멈춤 + 구매 버튼 눌렸다 사라짐
   playChime();
+  pressBuyBtn();
   if (heartbeatTween) heartbeatTween.kill();
   heartbeatTween = null;
   if (titleTl) titleTl.kill();
@@ -1226,11 +1251,83 @@ function corrupt() {
   // 글리치 끝: BUY MORE! 숨기고 영상 표시, 깔린 노이즈·소리 정지, 방 빛 핑크 ↔ 초록
   tl.call(() => {
     gsap.set(buymore, { autoAlpha: 0, x: 0, skewX: 0 });
+    hideBuyBtn(); // 잠식 영상 시작 → 버튼 숨김
     ad3.classList.add('is-front');
     stopFx();
     stopStatic();
     startGlowCycle();
   }, null, E.glitch);
+}
+
+// ---------------------------------------------------------
+// "지금 구매하기" 버튼
+// ---------------------------------------------------------
+
+// 등장: 아래에서 16px 올라오며 opacity 0 → 1, 이후 둥둥
+function showBuyBtn() {
+  if (power !== 'buymore') return;
+  const B = BUY_BTN;
+  hideBuyBtn();
+  buy.visible = true;
+  placeBuyBtn();
+  gsap.set(buyWrap, { visibility: 'visible' });
+  gsap.fromTo(buyBtn,
+    { autoAlpha: 0, y: B.enterY, scale: 1, boxShadow: B.shadowLow },
+    { autoAlpha: 1, y: 0, duration: B.enter, ease: 'power2.out', onComplete: startBuyFloat });
+}
+
+// 둥둥: 0 → -8px → 0 (위에선 그림자 넓고 옅게), 4초 클릭 없으면 통통
+function startBuyFloat() {
+  const B = BUY_BTN;
+  if (buy.float) buy.float.kill();
+  buy.float = gsap.timeline({ repeat: -1 })
+    .to(buyBtn, { y: B.float, boxShadow: B.shadowHigh, duration: B.floatPeriod / 2, ease: 'sine.inOut' })
+    .to(buyBtn, { y: 0, boxShadow: B.shadowLow, duration: B.floatPeriod / 2, ease: 'sine.inOut' });
+  if (buy.idle) buy.idle.kill();
+  buy.idle = gsap.delayedCall(B.idle, bounceBuyBtn);
+}
+
+// 통통: 위로 -16px 튀었다 내려옴 (0.5초) → 다시 둥둥
+function bounceBuyBtn() {
+  const B = BUY_BTN;
+  if (!buy.visible || power !== 'buymore') return;
+  if (buy.float) buy.float.kill();
+  buy.float = gsap.timeline({ onComplete: startBuyFloat })
+    .to(buyBtn, { y: B.bounce, boxShadow: B.shadowHigh, duration: B.bounceTime * 0.4, ease: 'power2.out' })
+    .to(buyBtn, { y: 0, boxShadow: B.shadowLow, duration: B.bounceTime * 0.6, ease: 'bounce.out' });
+}
+
+// 클릭 순간: scale 0.94 로 눌렸다가 사라짐 (0.2초)
+function pressBuyBtn() {
+  if (!buy.visible) return;
+  const B = BUY_BTN;
+  if (buy.float) buy.float.kill();
+  if (buy.idle) buy.idle.kill();
+  buy.float = buy.idle = null;
+  gsap.killTweensOf(buyBtn);
+  gsap.timeline()
+    .to(buyBtn, { scale: B.pressScale, duration: B.press / 2, ease: 'power2.out' })
+    .to(buyBtn, { autoAlpha: 0, duration: B.press / 2, ease: 'power1.in' });
+}
+
+// 숨김 + 상태 초기화 (다음에 BUY MORE! 에 오면 처음부터 등장)
+function hideBuyBtn() {
+  if (buy.float) buy.float.kill();
+  if (buy.idle) buy.idle.kill();
+  buy.float = buy.idle = null;
+  buy.visible = false;
+  gsap.killTweensOf(buyBtn);
+  gsap.set(buyBtn, { autoAlpha: 0, y: 0, scale: 1, boxShadow: BUY_BTN.shadowLow });
+  gsap.set(buyWrap, { visibility: 'hidden' });
+}
+
+// TV 화면 하단 중앙(아래 끝에서 24px 위)으로 버튼 옮김 — 매 프레임
+function placeBuyBtn() {
+  const { s, tx, ty } = applied;
+  const r = scene.screen;
+  const x = tx + (r.x + r.w / 2) * s;
+  const y = ty + (r.y + r.h) * s - BUY_BTN.bottom;
+  buyWrap.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -100%)`;
 }
 
 // 잠식 중 방 빛: 형광 핑크 ↔ 초록
@@ -1329,6 +1426,7 @@ function stopSequence() {
   [heartbeatTween, qBeatTween, glowColorTween, titleTl].forEach((t) => { if (t) t.kill(); });
   heartbeatTween = qBeatTween = glowColorTween = titleTl = null;
   burstDone = false;
+  hideBuyBtn();
   stopAds();
   stopAd3();
   stopStatic();
@@ -1430,6 +1528,9 @@ function tick(time) {
     dialLabel.style.transform = `translate3d(${lx}px, ${ly}px, 0) translate(-50%, -50%)`;
   }
 
+  // "지금 구매하기" 버튼: TV 화면 하단을 따라감
+  if (buy.visible) placeBuyBtn();
+
   // PC 커서
   if (!IS_TOUCH) {
     cursor.style.transform = `translate3d(${mouse.x}px, ${mouse.y}px, 0)`;
@@ -1488,6 +1589,12 @@ viewport.addEventListener('click', (e) => {
   } else if (!LOCKED.includes(power)) {
     goBack();                           // TV 바깥 → 처음으로 (연출 중엔 무시)
   }
+});
+
+// 구매 버튼 = TV 화면 클릭과 똑같이 잠식 시작 (탭 이벤트 안에서 ad3.play())
+buyBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (state === 'zoomed' && power === 'buymore') corrupt();
 });
 
 btnBack.addEventListener('click', (e) => {

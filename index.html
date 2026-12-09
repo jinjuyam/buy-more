@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>BUY MORE! :)</title>
-<link rel="stylesheet" href="style.css?v=202612100326">
+<link rel="stylesheet" href="style.css?v=202612100331">
 </head>
 <body class="is-loading state-overview">
 
@@ -60,6 +60,14 @@
   <!-- "TURN ON" 라벨: 화면 고정 레이어에서 다이얼을 따라감 -->
   <p id="dial-label"><span>Turn on</span></p>
 
+  <!-- "지금 구매하기" 버튼: 화면 고정 레이어에서 TV 화면 하단 중앙을 따라감 (배율과 상관없이 크기 고정) -->
+  <div id="buy-wrap">
+    <button id="buy-btn" type="button">
+      <i data-lucide="shopping-cart"></i>
+      <span>지금 구매하기</span>
+    </button>
+  </div>
+
   <!-- 비네팅 + 필름 그레인 -->
   <div class="overlay vignette"></div>
   <div class="overlay grain"></div>
@@ -105,6 +113,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script src="main.js?v=202612100326"></script>
+  <script src="main.js?v=202612100331"></script>
 </body>
 </html>
