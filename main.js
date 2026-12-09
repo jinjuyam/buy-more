@@ -134,7 +134,8 @@ const ENDING = {
   burstGlow: 0.1,                          // 터진 뒤 방 빛 opacity
   endStatic: { duration: 1, volume: 0.25, bands: [4, 7], strength: 1 }, // 영상 끝 지지직
   lightsOn: 0.05,                          // "탁!" 방 조명 원복 시간
-  questionGlow: 'rgba(255, 170, 220, 0.4)',// BUY MORE? 파스텔 핑크
+  questionGlow: 'rgba(255, 170, 220, 0.3)',// BUY MORE? 파스텔 핑크 (살짝 낮춤)
+  questionFlash: { peak: 0.8, in: 0.08, out: 0.25 }, // "탁" 흰 번쩍 0 → 0.8 → 0
   questionBeat: 0.8,                       // BUY MORE? 박동 주기
   questionScale: 1.03,
   questionTitle: 'BUY MORE?',
@@ -192,6 +193,7 @@ const fx = $('#fx');
 const fxCtx = fx.getContext('2d');
 const crtOverlay = tvScreen.querySelector('.crt-overlay');
 const tvBeam = $('#tv-beam');
+const tvFlash = $('#tv-flash');
 const buymore = $('#buymore');
 const ad3 = $('#ad3');
 const buymoreQ = $('#buymore-q');
@@ -959,6 +961,8 @@ function resetTv() {
   gsap.set(tvBeam, { autoAlpha: 0, scaleX: 1, scaleY: 1 });
   gsap.set(buymore, { autoAlpha: 0, scale: 1, scaleX: 1, x: 0, skewX: 0, clearProps: 'filter' });
   gsap.set(buymoreQ, { autoAlpha: 0, scale: 1 });
+  gsap.killTweensOf(tvFlash);
+  gsap.set(tvFlash, { autoAlpha: 0 });
   gsap.killTweensOf(glow);
   glow.k = 0;
   setGlowColor(GLOW.colors.ad);
@@ -1250,6 +1254,14 @@ function lightsOn() {
   glow.k = 1;
 
   gsap.set(buymoreQ, { autoAlpha: 1, scale: 1 });
+
+  // "탁": 화면 위 흰 오버레이 0 → 0.8 → 0
+  const F = E.questionFlash;
+  gsap.killTweensOf(tvFlash);
+  gsap.timeline()
+    .fromTo(tvFlash, { autoAlpha: 0 }, { autoAlpha: F.peak, duration: F.in, ease: 'power1.out' })
+    .to(tvFlash, { autoAlpha: 0, duration: F.out, ease: 'power1.in' });
+
   headerTitle.textContent = E.questionTitle;
   gsap.set(headerTitle, { autoAlpha: 1 });
 
@@ -1562,6 +1574,10 @@ function init() {
 
   // 광고 영상 소스 (미리 받아두기: preload="auto")
   adVideo.src = AD_VIDEO;
+
+  // 엔딩 이미지는 처음 보일 때 디코딩하느라 멈칫함 → 미리 디코딩 ("탁" 번쩍이 묻히지 않게)
+  const qImg = buymoreQ.querySelector('img.content');
+  if (qImg && qImg.decode) qImg.decode().catch(() => {});
 
   measure();
   setScene(sceneKeyForView());

@@ -223,9 +223,13 @@ body.is-touch.state-overview #tv-glare {
   object-fit: cover;
 }
 
-#buymore-q .content,
 .q-fallback {
   filter: blur(0.4px) contrast(0.9) saturate(1.08) brightness(0.94);
+}
+
+/* BUY MORE? 이미지: 살짝 어둡고 대비 낮게 → 브라운관 안에 들어간 느낌 */
+#buymore-q .content {
+  filter: brightness(0.9) contrast(0.95);
 }
 
 /* buymore-q.png 가 없을 때 대신 보이는 파스텔 화면 (단위: 이미지 픽셀) */
@@ -293,6 +297,14 @@ body.is-touch.state-overview #tv-glare {
   background: #fff;
   box-shadow: 0 0 48px 16px rgba(255, 255, 255, 0.8);
   transform-origin: 50% 50%;
+}
+
+/* 엔딩 "탁" 켜질 때 흰 번쩍 (화면 안에서만) */
+#tv-flash {
+  pointer-events: none;
+  background: #fff;
+  opacity: 0;
+  visibility: hidden;
 }
 
 /* ---------- 다이얼 ---------- */
